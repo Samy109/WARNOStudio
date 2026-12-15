@@ -64,7 +64,7 @@ public sealed class CoreAndNdfTests
         Assert.True(plan.RequiresRuntimeLoader);
         Assert.False(plan.IsMultiplayerSafe);
         Assert.Contains(plan.Steps, s => s.Stage == "1. Base" && s.Description.Contains("BaseModA"));
-        Assert.Contains(plan.Steps, s => s.Stage == "4. AI & Match Logic" && s.Severity == BuildStepSeverity.Warning);
+        Assert.Contains(plan.Steps, s => s.Stage == "4. Runtime Mod Loader" && s.Severity == BuildStepSeverity.Warning);
     }
 
     [Fact]

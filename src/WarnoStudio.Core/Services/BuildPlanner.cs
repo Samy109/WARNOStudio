@@ -53,8 +53,8 @@ public sealed class BuildPlanner
         if (activeGraphs.Count > 0)
         {
             steps.Add(new BuildPlanStep(
-                "4. AI & Match Logic",
-                $"Install WarnoModLoader and bundle {activeGraphs.Count} single-player logic graph(s).",
+                "4. Runtime Mod Loader",
+                $"Install WarnoModLoader and bundle {activeGraphs.Count} single-player .wmlgraph rule(s).",
                 BuildStepSeverity.Warning));
         }
 

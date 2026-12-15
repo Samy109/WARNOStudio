@@ -1,29 +1,158 @@
 # WARNO Studio
 
-A ground-up **.NET + Avalonia** desktop studio for WARNO modding built around one cohesive concept: **a Mod Project**.
+A unified Windows desktop studio for **WARNO** modding built from the ground up in **.NET + Avalonia**.
 
-Instead of five separate tools with separate outputs, every project is a single mod composed of optional layers:
+**[Download the latest release](https://github.com/Samy109/WARNOStudio/releases/latest)** — self-contained Windows x64 zip; no .NET runtime installation required.
 
-1. **Base & Sources** — Start from Vanilla WARNO or layer installed Workshop/local mods in priority order (with auto version migration).
-2. **Units & Data** — Unified **Simple Rules** (friendly balance tweaks) and **Advanced NDF** (direct property overrides) targeting the same mod.
-3. **Maps & Scenarios** — Skirmish mode conversions (Conquest ↔ Destruction) and zone tuning bundled into the mod.
-4. **AI & Match Logic** — Optional single-player runtime graphs powered by `WarnoModLoader` (clearly badged so multiplayer-safe mods stay clean).
-5. **Review & Build** — One unified build plan, SDK compilation, verification, and activation pipeline.
+Instead of five disconnected tools with separate outputs, **WARNO Studio** is built around one unifying concept: **a Mod Project**. Every project compiles into a single WARNO mod composed of five cohesive layers:
 
-## Solution Layout
+1. **Base & Sources** — Start from Vanilla WARNO, or layer installed Steam Workshop and local SDK mods in priority order with SHA-256 delta analysis, 3-way NDF property merging, and binary `EUG0/CNDF` chunk-aware merging.
+2. **Units & Data** — Unified **Simple Rules** (plain-English balance rules with live before/after WARNO previews) and **Advanced NDF** (live NDF file browser, unit card portraits, direct property overrides, complete unit creator with synchronized GUIDs, and cross-file integrity checker).
+3. **Maps & Scenarios** — Scan installed WARNO skirmish maps, convert Conquest ↔ Destruction, customize lobby names and player slots, and tune per-zone command points read from `*_Details.dat`.
+4. **Runtime Mod Loader** — Visual 2D node-graph workbench for the full **[WarnoModLoader](https://github.com/Samy109/WarnoModLoader)** runtime framework in plain English (`When` / `If` / `Do` / `Game Rules` plus all 84 game hooks from `events.tsv`), `.wmlgraph` export, safe DLL install/uninstall, and an in-app game log viewer.
+5. **Review & Build** — One unified build plan, Eugen SDK execution (`CreateNewMod.py` / `GenerateMod.py`), atomic staging with rollback protection, and automatic WARNO mod activation.
+
+---
+
+## Download & Quick Start
+
+1. Download `WARNO-Studio-v1.0.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
+2. Extract anywhere and run `WarnoStudio.App.exe`.
+3. WARNO Studio automatically detects your Steam WARNO installation and installed Workshop / local SDK mods (or you can point it to any custom WARNO folder with **Set Folder**).
+4. Click **+ New Mod Project** to start from Vanilla, or **Quick Combine** to layer existing mods immediately.
+
+> **Requirements:** Windows 10/11 (x64) and a local WARNO installation. Building SDK mods requires Python 3 on your PC (WARNO's `CreateNewMod.py` / `GenerateMod.py` scripts use Python 3).
+
+---
+
+## Screens & Features
+
+### Home — Mod Library & Workspace
+
+Manage all your `.warnoproject.json` projects alongside every installed Steam Workshop and local editable SDK mod on your machine. Includes automatic Steam/Registry WARNO detection and a manual folder picker fallback.
+
+![Home — Mod Library & Workspace](docs/screenshots/home.png)
+
+---
+
+### 1. Base & Sources (Mod Combining & Conflict Inspector)
+
+Start from Vanilla WARNO or stack multiple installed mods in priority order (top wins conflicts).
+
+- **Analyze Merge Plan** scans every source mod using SHA-256 deltas against `base.zip` (for editable SDK mods) and runtime folders (`Gen`, `GameData`, `CommonData`, `DatasMap`, `DecorsSets`, `Maps`, `Scenarios`) for Workshop mods.
+- **3-Way NDF Merging:** When multiple editable mods modify the same `.ndf` file, independent property edits are preserved and only same-property conflicts fall back to priority order.
+- **Binary `EUG0/CNDF` Inspection:** Pure-C# LZ4/Zstd container support compares compiled `.ndfbin` chunks so untouched vanilla copies never clobber real changes.
+- **Filterable Conflict Inspector:** Toggle **Conflicts & 3-way merges only** or search by file/mod name before building.
+
+![1. Base & Sources — Mod Stack and Merge Plan Inspector](docs/screenshots/sources.png)
+
+---
+
+### 2. Units & Data — Simple Rules
+
+Author custom balance rules without touching raw NDF syntax, or load a 1-click preset and customize it.
+
+- Target any WARNO `.ndf` file (`UniteDescriptor.ndf`, `Ammunition.ndf`, `AmmunitionMissiles.ndf`, `WeaponDescriptor.ndf`, `BuildingDescriptors.ndf`).
+- Filter by unit tag or name (e.g. `Tank`, `Reco`, `Abrams`), pick a property (`MaxPhysicalDamages`, `MaxSpeedInKmph`, `PorteeMaximale`, `Resource_CommandPoints`), choose `PercentChange`, `Multiply`, `Add`, or `Set`, and edit rules inline anytime.
+- **Preview Against WARNO** reads your installed `Mods\ModData\base.zip` and shows exact `OldValue → NewValue` diffs across every matched object before building.
+
+![2. Units & Data — Simple Rules and Live WARNO Preview](docs/screenshots/data-simple.png)
+
+---
+
+### 2. Units & Data — Advanced NDF
+
+Switch to **Advanced NDF** at any time to work on the exact same mod at full property depth.
+
+- **Live NDF File Browser:** Load and search parsed `.ndf` objects directly from WARNO's `base.zip`, inspect flattened properties, view decoded in-game **unit card portraits** (`.tgv` atlases), and click **Edit** on any property to add a format-preserving override.
+- **Create Complete Unit:** Generate synchronized overrides with 3 fresh unique GUIDs across `UniteDescriptor.ndf`, `WeaponDescriptor.ndf`, and `Ammunition.ndf`.
+- **Cross-File Integrity Checker:** Validates enabled rules, overrides, and detects duplicate GUIDs before compilation.
+
+![2. Units & Data — Advanced NDF Browser and Direct Overrides](docs/screenshots/data-advanced.png)
+
+---
+
+### 3. Maps & Scenarios
+
+Convert skirmish scenarios between **Conquest** and **Destruction** and bundle them into your mod.
+
+- **Scan WARNO Maps** discovers installed skirmish scenarios from `Data\PC\<revision>\Scenarios\*_Definition.dat`.
+- Customize the lobby display name, target game mode, player slots (2–20), global zone scaling (%), and **per-zone command points** read from `*_Details.dat`.
+
+![3. Maps & Scenarios — Skirmish Conversion and Per-Zone Tuning](docs/screenshots/scenarios.png)
+
+---
+
+### 4. Runtime Mod Loader (Single Player)
+
+Build runtime game rules, match hooks, combat effect modifiers, variables, and tactical behaviors for the full **WarnoModLoader** framework — no C++ required.
+
+- **Plain-English Node Catalog + All 84 Game Hooks:** Start with approachable `1. When`, `2. If: Conditions`, `3. Do: Actions`, and `4. Game Rules` nodes, or toggle **Show all 84 hooks** to access every hook from `events.tsv`.
+- **2D Visual Node Canvas:** Drag and arrange color-coded nodes with smooth bezier wires, click any node to edit parameters inline, and export standard `wmlgraph 1` `.wmlgraph` files.
+- **Safe Loader Management & Game Log:** Installs `XINPUT9_1_0.dll` + `graphs.dll` safely (never overwrites foreign DLLs or runs while `WARNO.exe` is open), includes 1-click **Remove Loader** to return to clean multiplayer, and lets you read `wml.log` right inside the app.
+- Projects without enabled runtime graphs are automatically badged **Multiplayer Safe (Standard Mod)**.
+
+![4. Runtime Mod Loader — 2D Visual Node Canvas and Node Catalog](docs/screenshots/runtime-loader.png)
+
+---
+
+### 5. Review & Build
+
+One unified build pipeline for every active layer of your project.
+
+- Displays the ordered build plan across Base, Units & Data, Maps & Scenarios, Runtime Mod Loader, SDK Compile, and Activation.
+- Runs Eugen's `CreateNewMod.py` and `GenerateMod.py` with live streaming stdout/stderr logs, preserves untouched originals in `warnostudio-originals/` so rebuilds never compound, stages combined Workshop payloads atomically with rollback safety, and activates your mod in `Saved Games\EugenSystems\WARNO\mod\Config.ini` while deactivating conflicting or contained mods.
+
+![5. Review & Build — Unified Pipeline and Live SDK Output Log](docs/screenshots/build.png)
+
+---
+
+## Solution Architecture
 
 | Project | Responsibility |
 | :--- | :--- |
-| `src/WarnoStudio.Core` | Unified `ModProject` schema, layer models, `ProjectStore`, and `BuildPlanner` |
-| `src/WarnoStudio.Ndf` | NDF text tokenizer, AST, recursive-descent parser, and deterministic writer |
-| `src/WarnoStudio.Warno` | Windows Steam/Registry `WarnoLocator`, `IniDocument`, and `ModScanner` |
-| `src/WarnoStudio.App` | Avalonia 11 Fluent desktop UI (MVVM via `CommunityToolkit.Mvvm`) |
-| `tests/WarnoStudio.Tests` | xUnit test suite |
+| `src/WarnoStudio.Core` | Unified `ModProject` schema, layer models, atomic JSON `ProjectStore`, `BuildPlanner`, `RuntimeNodeCatalog`, and `WmlGraphSerializer` (`wmlgraph 1`) |
+| `src/WarnoStudio.Ndf` | NDF text tokenizer, AST, recursive-descent parser/writer, format-preserving `NdfPatcher`, `NdfThreeWayMerger`, `EntityCreatorService`, `CrossFileIntegrityChecker`, and binary `EUG0/CNDF` (`LZ4`/`Zstd`) container & merger |
+| `src/WarnoStudio.Warno` | Windows Steam/Registry `WarnoLocator`, `IniDocument`, `ModScanner`, `EdatArchive` (v2/v3), `VanillaArchive`, `SourceDeltaAnalyzer`, `MergePlannerService`, `UnitPictureAtlas`, `ScenarioScanner`/`ScenarioBuilder`, `RuntimeLoaderService`, `ActivatedModsService`, and `ModBuilderService` |
+| `src/WarnoStudio.App` | Avalonia 11 Fluent desktop UI (MVVM via `CommunityToolkit.Mvvm`), custom 2D `NodeCanvasControl`, and bundled `WarnoModLoader` assets |
+| `tests/WarnoStudio.Tests` | xUnit test suite covering project persistence, NDF parsing/patching/3-way merging, binary CNDF containers, merge planning, GUID integrity, `.wmlgraph` serialization, and loader install/uninstall |
 
-## Building & Running
+---
+
+## Building from Source
+
+Requires the **.NET SDK** (`.NET 11.0` / Windows x64).
 
 ```powershell
+# Build & run all unit tests
 dotnet build
 dotnet test
+
+# Launch the desktop app
 dotnet run --project src/WarnoStudio.App
+
+# Build a self-contained Windows x64 release zip (no .NET install required for end users)
+powershell -ExecutionPolicy Bypass -File .\publish.ps1
 ```
+
+To regenerate all documentation screenshots automatically:
+
+```powershell
+dotnet run --project src/WarnoStudio.App -- --capture-screenshots docs/screenshots
+```
+
+---
+
+## Troubleshooting
+
+- **WARNO isn't detected automatically:** Enter the folder containing `WARNO.exe` in the top-right box on the Home screen and click **Set Folder**.
+- **SDK build says Python 3 is missing:** Install Python 3 from [python.org](https://www.python.org/) (tick *"Add python.exe to PATH"*) and retry.
+- **Multiplayer compatibility:** Keep **Enable Runtime Mod Loader graphs** unchecked (and use **Remove Loader** if previously installed) to ensure your mod stays 100% multiplayer-safe.
+
+---
+
+## License & Credits
+
+- **WARNO Studio** is licensed under the **MIT License**.
+- Bundled **[WarnoModLoader](https://github.com/Samy109/WarnoModLoader)** binaries in `src/WarnoStudio.App/Assets/wml/` are licensed under **GPL-3.0** (see `LICENSE-WarnoModLoader.txt`).
+- WARNO, its NDF/EDAT formats, and its Mod SDK are made by **Eugen Systems**. Every Workshop or local mod you combine remains the work of its original author.

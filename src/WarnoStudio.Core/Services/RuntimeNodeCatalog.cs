@@ -45,9 +45,9 @@ public sealed class RuntimeNodeCatalog
                 "No Early Air Strikes (Game Rule)",
                 "Block air strike generators during the first 10 minutes of a match.",
                 [
-                    (LogicNodeKind.When, "hook:Brain_ProcessGenerator", "When a mission generator runs", 40, 80, "hook", "Brain_ProcessGenerator"),
-                    (LogicNodeKind.If, "if_before_minute", "If match is before minute 10", 300, 80, "value", "10"),
-                    (LogicNodeKind.Do, "do_block_decision", "Block this game decision", 560, 80, "return", "0")
+                    (LogicNodeKind.When, "hook:Brain_ProcessGenerator", "When a mission generator runs", 16, 26, "hook", "Brain_ProcessGenerator"),
+                    (LogicNodeKind.If, "if_before_minute", "If match is before minute 10", 248, 26, "value", "10"),
+                    (LogicNodeKind.Do, "do_block_decision", "Block this game decision", 248, 134, "return", "0")
                 ]),
             CreateTemplate(
                 "Abandon Broken Attacks (Mission Logic)",

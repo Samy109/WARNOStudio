@@ -637,13 +637,14 @@
 
           <!-- LAYER 4: RUNTIME MOD LOADER (FULL WARNOMODLOADER FRAMEWORK) -->
           <StackPanel Spacing="18" IsVisible="{Binding IsAiLogicActive}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,12,Auto">
+              <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="4. Runtime Mod Loader (Single Player)" FontSize="22" FontWeight="Bold" />
                 <TextBlock Text="Build any WarnoModLoader runtime rule in plain English — When / If / Do nodes, game rules, combat effects, variables, and all 84 game hooks."
-                           Foreground="{StaticResource StudioTextMutedBrush}" />
+                           Foreground="{StaticResource StudioTextMutedBrush}"
+                           TextWrapping="Wrap" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Border Classes="pill">
                   <TextBlock Text="{Binding LoaderStatusText}" FontSize="11" Foreground="{StaticResource StudioAccentBrush}" />
                 </Border>
