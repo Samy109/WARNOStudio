@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>WarnoStudio.Ndf</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WarnoStudio.Core\WarnoStudio.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,23 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:WarnoStudio.App.ViewModels"
+        xmlns:views="using:WarnoStudio.App.Views"
+        x:Class="WarnoStudio.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="WARNO Studio"
+        Width="1280"
+        Height="820"
+        MinWidth="980"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen">
+  <Window.DataTemplates>
+    <DataTemplate DataType="{x:Type vm:HomeViewModel}">
+      <views:HomeView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:StudioViewModel}">
+      <views:StudioView />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <ContentControl Content="{Binding CurrentScreen}" />
+</Window>

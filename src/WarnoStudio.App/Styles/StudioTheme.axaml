@@ -1,0 +1,65 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <SolidColorBrush x:Key="StudioBgBrush" Color="#0D1117" />
+    <SolidColorBrush x:Key="StudioSurfaceBrush" Color="#161B22" />
+    <SolidColorBrush x:Key="StudioSurfaceAltBrush" Color="#1C222B" />
+    <SolidColorBrush x:Key="StudioBorderBrush" Color="#2A323F" />
+    <SolidColorBrush x:Key="StudioAccentBrush" Color="#E5A93B" />
+    <SolidColorBrush x:Key="StudioAccentHoverBrush" Color="#F0BA54" />
+    <SolidColorBrush x:Key="StudioSuccessBrush" Color="#3FB950" />
+    <SolidColorBrush x:Key="StudioWarningBrush" Color="#D29922" />
+    <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#E6EDF3" />
+    <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#8B949E" />
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{StaticResource StudioBgBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextPrimaryBrush}" />
+    <Setter Property="FontFamily" Value="Inter, Segoe UI, sans-serif" />
+  </Style>
+
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+
+  <Style Selector="Border.pill">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,4" />
+  </Style>
+
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{StaticResource StudioAccentBrush}" />
+    <Setter Property="Foreground" Value="#111418" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,8" />
+  </Style>
+
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource StudioAccentHoverBrush}" />
+    <Setter Property="Foreground" Value="#111418" />
+  </Style>
+
+  <Style Selector="Button.nav">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,10" />
+  </Style>
+
+  <Style Selector="Button.nav.active">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource StudioAccentBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+</Styles>

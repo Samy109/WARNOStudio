@@ -1,0 +1,170 @@
+using System.Text.RegularExpressions;
+using WarnoStudio.Core.Models;
+using WarnoStudio.Ndf.Binary;
+
+namespace WarnoStudio.Warno;
+
+public sealed record DiscoveredScenario(
+    string Name,
+    string MapName,
+    SkirmishGameMode Mode,
+    int DefaultPlayerSlots,
+    string DefinitionDatPath,
+    string? DetailsDatPath)
+{
+    public SkirmishGameMode OtherMode =>
+        Mode == SkirmishGameMode.Conquest ? SkirmishGameMode.Destruction : SkirmishGameMode.Conquest;
+
+    public string SuggestedConvertedName()
+    {
+        var swapped = ScenarioScanner.SwapModeTag(Name, OtherMode);
+        return swapped + "_WS";
+    }
+
+    public string SuggestedLobbyName()
+    {
+        var clean = Regex.Replace(Name, @"^_?\d+x\d+_", string.Empty);
+        clean = Regex.Replace(clean, @"(?:^|_)(CONQ|DEST)(?:_|$)", "_", RegexOptions.IgnoreCase);
+        clean = clean.Replace('_', ' ').Trim();
+        clean = Regex.Replace(clean, @"\s+", " ");
+        return $"{clean} ({OtherMode})".ToUpperInvariant();
+    }
+}
+
+/// <summary>
+/// Discovers all installed WARNO skirmish scenarios under Data\PC\&lt;revision&gt;\Scenarios\*_Definition.dat.
+/// </summary>
+public sealed partial class ScenarioScanner
+{
+    [GeneratedRegex(@"(CONQ|DEST)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex ModeTagRegex();
+
+    [GeneratedRegex(@"(\d+)x(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex PlayerGridRegex();
+
+    public IReadOnlyList<DiscoveredScenario> Scan(WarnoPaths paths)
+    {
+        var pcDir = Path.Combine(paths.WarnoRoot, "Data", "PC");
+        if (!Directory.Exists(pcDir)) return [];
+
+        // Walk revisions newest -> oldest so the latest definition of each scenario wins.
+        var revDirs = Directory.EnumerateDirectories(pcDir)
+            .Select(d => (Dir: d, Ok: int.TryParse(Path.GetFileName(d), out var rev), Rev: int.TryParse(Path.GetFileName(d), out var r) ? r : -1))
+            .Where(x => x.Ok)
+            .OrderByDescending(x => x.Rev)
+            .Select(x => x.Dir);
+
+        var found = new Dictionary<string, DiscoveredScenario>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var revDir in revDirs)
+        {
+            var scenDir = Path.Combine(revDir, "Scenarios");
+            if (!Directory.Exists(scenDir)) continue;
+
+            foreach (var defFile in Directory.EnumerateFiles(scenDir, "*_Definition.dat"))
+            {
+                var fileName = Path.GetFileName(defFile);
+                var scenName = fileName[..^"_Definition.dat".Length];
+                if (found.ContainsKey(scenName)) continue;
+
+                var modeMatch = ModeTagRegex().Match(scenName);
+                if (!modeMatch.Success) continue; // Only skirmish Conquest / Destruction scenarios
+
+                var mode = modeMatch.Value.Equals("CONQ", StringComparison.OrdinalIgnoreCase)
+                    ? SkirmishGameMode.Conquest
+                    : SkirmishGameMode.Destruction;
+
+                var slots = GuessSlots(scenName);
+                var detailsPath = Path.Combine(scenDir, scenName + "_Details.dat");
+                var mapName = ExtractMapName(scenName);
+
+                found[scenName] = new DiscoveredScenario(
+                    scenName,
+                    mapName,
+                    mode,
+                    slots,
+                    defFile,
+                    File.Exists(detailsPath) ? detailsPath : null);
+            }
+        }
+
+        return found.Values
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public static string SwapModeTag(string scenarioName, SkirmishGameMode targetMode)
+    {
+        var tag = targetMode == SkirmishGameMode.Conquest ? "CONQ" : "DEST";
+        var match = ModeTagRegex().Match(scenarioName);
+        return match.Success
+            ? scenarioName[..match.Index] + tag + scenarioName[(match.Index + match.Length)..]
+            : $"{scenarioName}_{tag}";
+    }
+
+    /// <summary>
+    /// Reads command zone names from a scenario's *_Details.dat edat archive so users can tune
+    /// individual zone points (Conquest victory points / Destruction income).
+    /// </summary>
+    public IReadOnlyList<ScenarioZoneOverride> ReadZones(string? detailsDatPath)
+    {
+        var zones = new List<ScenarioZoneOverride>();
+        if (string.IsNullOrWhiteSpace(detailsDatPath) || !File.Exists(detailsDatPath))
+        {
+            return zones;
+        }
+
+        try
+        {
+            var archive = new EdatArchive(detailsDatPath);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var entry in archive.Entries.Values)
+            {
+                if (!entry.Path.EndsWith(".ndfbin", StringComparison.OrdinalIgnoreCase)) continue;
+                var raw = archive.ReadEntry(entry);
+                if (!NdfBinaryContainer.IsBinaryNdf(raw)) continue;
+
+                var report = BinaryNdfInspector.Inspect(raw);
+                foreach (var sym in report.ExportedSymbols)
+                {
+                    if ((sym.Contains("Zone", StringComparison.OrdinalIgnoreCase) ||
+                         sym.Contains("Command", StringComparison.OrdinalIgnoreCase)) &&
+                        sym.Length is >= 3 and <= 48 &&
+                        seen.Add(sym))
+                    {
+                        zones.Add(new ScenarioZoneOverride
+                        {
+                            ZoneName = sym,
+                            OriginalPoints = 2,
+                            Points = 2
+                        });
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Fall back cleanly if Details.dat uses an unexpected layout.
+        }
+
+        return zones.Take(24).ToList();
+    }
+
+    private static int GuessSlots(string name)
+    {
+        var m = PlayerGridRegex().Match(name);
+        if (m.Success && int.TryParse(m.Groups[1].Value, out var a) && int.TryParse(m.Groups[2].Value, out var b))
+        {
+            return Math.Clamp(a + b, 2, 20);
+        }
+        return 4;
+    }
+
+    private static string ExtractMapName(string name)
+    {
+        var clean = Regex.Replace(name, @"^_?\d+x\d+_", string.Empty);
+        clean = ModeTagRegex().Replace(clean, string.Empty).Trim('_');
+        return string.IsNullOrWhiteSpace(clean) ? name : clean.Replace('_', ' ');
+    }
+}

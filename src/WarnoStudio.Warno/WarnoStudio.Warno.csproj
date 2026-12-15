@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>WarnoStudio.Warno</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WarnoStudio.Core\WarnoStudio.Core.csproj" />
+    <ProjectReference Include="..\WarnoStudio.Ndf\WarnoStudio.Ndf.csproj" />
+  </ItemGroup>
+</Project>
