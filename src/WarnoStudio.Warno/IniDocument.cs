@@ -65,4 +65,31 @@ public sealed class IniDocument
         _sections.TryGetValue(section, out var map)
             ? map
             : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    public void Set(string section, string key, string value)
+    {
+        if (!_sections.TryGetValue(section, out var map))
+        {
+            map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _sections[section] = map;
+        }
+        map[key] = value;
+    }
+
+    public void Save(string path)
+    {
+        var sb = new System.Text.StringBuilder();
+        bool first = true;
+        foreach (var (section, entries) in _sections)
+        {
+            if (!first) sb.AppendLine();
+            first = false;
+            if (!string.IsNullOrEmpty(section)) sb.Append('[').Append(section).AppendLine("]");
+            foreach (var (k, v) in entries)
+            {
+                sb.Append(k).Append(" = ").AppendLine(v);
+            }
+        }
+        File.WriteAllText(path, sb.ToString());
+    }
 }

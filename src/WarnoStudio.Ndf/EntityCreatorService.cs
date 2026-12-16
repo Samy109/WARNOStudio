@@ -96,6 +96,40 @@ public static class EntityCreatorService
         void Set(AdditiveOperation target,string field,object value) => overrides.Add(new(){
             RelativeNdfPath=target.RelativeNdfPath,ObjectName=target.NewObjectName,PropertyPath=field,
             NewValue=Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture)!});
+        string? TrySource(string path)
+        {
+            if (read is null) return null;
+            if (files.TryGetValue(path, out var cached)) return cached;
+            try
+            {
+                var loaded = read(path);
+                if (!string.IsNullOrEmpty(loaded)) files[path] = loaded;
+                return string.IsNullOrEmpty(loaded) ? null : loaded;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+        bool HasTemplate(string path, string name)
+        {
+            var src = TrySource(path);
+            return src is not null && System.Text.RegularExpressions.Regex.IsMatch(src,
+                @"(?m)^[ \t]*(?:export\s+|private\s+)?" + System.Text.RegularExpressions.Regex.Escape(name) + @"\s+is\s+");
+        }
+        void TryCloneLinked(AdditiveOperation parentOp, string parentBody, string targetFile, string refRegexPattern, string newName)
+        {
+            if (read is null) return;
+            var match = System.Text.RegularExpressions.Regex.Match(parentBody, refRegexPattern);
+            if (!match.Success) return;
+            var templateRef = match.Groups[1].Value;
+            if (!HasTemplate(targetFile, templateRef) || HasTemplate(targetFile, newName)) return;
+            var linkedGuid = Guid.NewGuid();
+            var cloned = Clone(targetFile, templateRef, newName, linkedGuid);
+            Set(cloned, "DescriptorId", $"GUID:{{{linkedGuid:D}}}");
+            parentOp.ReferenceReplacements.TryAdd(templateRef, newName);
+        }
+
         AdditiveOperation? unit=null;
         if(spec.Archetype!=EntityArchetype.WeaponAndEffect)
         {
@@ -105,6 +139,35 @@ public static class EntityCreatorService
             Set(unit,"MaxPhysicalDamages",spec.MaxHealth);
             if(spec.Coalition!="Inherit") Set(unit,"Coalition","TWargameCoalition/"+spec.Coalition);
             if(!building) Set(unit,"MaxSpeedInKmph",spec.MaxSpeedKmph);
+
+            if (read is not null && spec.IncludeCadavreAndShowroom)
+            {
+                var unitBody = Body(unit.RelativeNdfPath, template);
+                if (building)
+                {
+                    TryCloneLinked(unit, unitBody, Gfx + "BuildingCadavreDescriptors.ndf",
+                        @"/((?:Descriptor_Building_Cadavre|Cadavre)_\w+)\b", $"Descriptor_Building_Cadavre_{safe}");
+                }
+                else
+                {
+                    TryCloneLinked(unit, unitBody, Gfx + "UniteCadavreDescriptor.ndf",
+                        @"/((?:Descriptor_Unit_Cadavre|Cadavre)_\w+)\b", $"Descriptor_Unit_Cadavre_{safe}");
+                    var showRoomTemplate = template.Replace("Descriptor_Unit_", "ShowRoom_", StringComparison.Ordinal);
+                    if (HasTemplate(Gfx + "ShowRoomUnits.ndf", showRoomTemplate) && !HasTemplate(Gfx + "ShowRoomUnits.ndf", $"ShowRoom_{safe}"))
+                    {
+                        var srGuid = Guid.NewGuid();
+                        var sr = Clone(Gfx + "ShowRoomUnits.ndf", showRoomTemplate, $"ShowRoom_{safe}", srGuid);
+                        Set(sr, "DescriptorId", $"GUID:{{{srGuid:D}}}");
+                    }
+                }
+            }
+
+            if (read is not null && spec.IncludeSoundAndEffects && !building)
+            {
+                var unitBody = Body(unit.RelativeNdfPath, template);
+                TryCloneLinked(unit, unitBody, Gfx + "EffetsSurUnite.ndf",
+                    @"/(EffetsSurUnite_\w+)\b", $"EffetsSurUnite_{safe}");
+            }
         }
         if(!building)
         {
@@ -132,6 +195,13 @@ public static class EntityCreatorService
             var ammo=Clone(ammoPath,ammoTemplate,ammoName,ammoGuid);
             Set(ammo,"DescriptorId",$"GUID:{{{ammoGuid:D}}}");
             Set(ammo,"MaximumRangeGRU",spec.WeaponRangeMeters);
+            if (read is not null && spec.IncludeSoundAndEffects)
+            {
+                var ammoBody = Body(ammoPath, ammoTemplate);
+                TryCloneLinked(ammo, ammoBody, Gfx + "FireDescriptor.ndf", @"/(FireDescriptor_\w+)\b", $"FireDescriptor_{safe}");
+                TryCloneLinked(ammo, ammoBody, Gfx + "SmokeDescriptor.ndf", @"/(SmokeDescriptor_\w+)\b", $"SmokeDescriptor_{safe}");
+                TryCloneLinked(ammo, ammoBody, Gfx + "SoundDescriptors.ndf", @"/(SoundDescriptor_\w+)\b", $"SoundDescriptor_{safe}");
+            }
             if(missile)
             {
                 var descriptor=ammoTemplate.Replace("Ammo_","Descriptor_Missile_");

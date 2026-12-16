@@ -92,7 +92,7 @@ public static partial class NdfPatcher
         }
         return Patch(ndfText,rule.Name,rule.RelativeNdfPath,rule.PropertyPath,
             obj=>names?.Contains(obj.Name)??Matches(obj,filter),
-            (v,old)=>v is NdfPrimitiveValue ? Update(old,rule) : old);
+            (v,old)=>v is NdfPrimitiveValue or NdfBinaryExpressionValue ? Update(old,rule) : old);
     }
 
     public static NdfPatchResult ApplyOverride(string ndfText,NdfOverride ov)

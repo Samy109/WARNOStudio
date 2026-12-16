@@ -77,6 +77,38 @@ public static class BinaryNdfInspector
             }
         }
 
+        // Perform full object-, property-, map-, and list-level 3-way semantic binary NDF merge!
+        try
+        {
+            var vanDb = vanillaBytes is not null && NdfBinaryContainer.IsBinaryNdf(vanillaBytes)
+                ? NdfBinaryDatabase.Load(vanillaBytes)
+                : null;
+            var priDb = NdfBinaryDatabase.Load(primaryBytes);
+            var secDb = NdfBinaryDatabase.Load(secondaryBytes);
+
+            var semantic = NdfBinarySemanticMerger.Merge(
+                vanDb,
+                [new BinaryNdfVariant(primaryMod, priDb), new BinaryNdfVariant(secondaryMod, secDb)]);
+
+            var compiled = semantic.Database.Save();
+            notes.Add($"Semantic binary NDF merge: {semantic.ChangedObjects} object(s) merged across [{string.Join(", ", semantic.ChangedByMods)}] with {semantic.Conflicts.Count} conflict(s).");
+            if (semantic.ReorderedPools.Count > 0)
+            {
+                notes.Add($"Settled TPoolModel Required-first ordering on {semantic.ReorderedPools.Count} pool(s).");
+            }
+            foreach (var c in semantic.Conflicts.Take(10))
+            {
+                notes.Add($"Conflict at {c.Path}: {c.WinnerMod} ({c.WinnerValue}) overrode {string.Join(", ", c.OverriddenMods)}.");
+            }
+
+            var differingTags = semantic.Conflicts.Count > 0 ? new List<string> { "OBJE" } : new List<string>();
+            return new BinaryNdfMergeSummary(true, compiled, 9, differingTags, notes);
+        }
+        catch (Exception ex)
+        {
+            notes.Add($"Semantic binary NDF merge fell back to chunk inspection ({ex.Message}).");
+        }
+
         var pri = NdfBinaryContainer.Decompress(primaryBytes);
         var sec = NdfBinaryContainer.Decompress(secondaryBytes);
         var van = vanillaBytes is not null && NdfBinaryContainer.IsBinaryNdf(vanillaBytes)

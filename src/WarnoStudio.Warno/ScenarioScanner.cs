@@ -47,12 +47,21 @@ public sealed partial class ScenarioScanner
         var pcDir = Path.Combine(paths.WarnoRoot, "Data", "PC");
         if (!Directory.Exists(pcDir)) return [];
 
-        // Walk revisions newest -> oldest so the latest definition of each scenario wins.
-        var revDirs = Directory.EnumerateDirectories(pcDir)
-            .Select(d => (Dir: d, Ok: int.TryParse(Path.GetFileName(d), out var rev), Rev: int.TryParse(Path.GetFileName(d), out var r) ? r : -1))
-            .Where(x => x.Ok)
+        // Walk revisions newest -> oldest (including nested Data\PC\<parent>\<rev>) so the latest definition wins.
+        var allRevDirs = new List<(string Dir, int Rev)>();
+        foreach (var top in Directory.EnumerateDirectories(pcDir))
+        {
+            if (int.TryParse(Path.GetFileName(top), out var topRev)) allRevDirs.Add((top, topRev));
+            foreach (var nested in Directory.EnumerateDirectories(top))
+            {
+                if (int.TryParse(Path.GetFileName(nested), out var nestedRev)) allRevDirs.Add((nested, nestedRev));
+            }
+        }
+        var revDirs = allRevDirs
             .OrderByDescending(x => x.Rev)
-            .Select(x => x.Dir).ToList();
+            .ThenByDescending(x => x.Dir.Length)
+            .Select(x => x.Dir)
+            .ToList();
         var details=revDirs.Select(d=>Path.Combine(d,"Scenarios")).Where(Directory.Exists)
             .SelectMany(d=>Directory.EnumerateFiles(d,"*_Details.dat"))
             .ToLookup(f=>Path.GetFileName(f)[..^"_Details.dat".Length],StringComparer.OrdinalIgnoreCase);
@@ -78,7 +87,9 @@ public sealed partial class ScenarioScanner
                     : SkirmishGameMode.Destruction;
 
                 var slots = GuessSlots(scenName);
-                var detailsPath = Path.Combine(scenDir, scenName + "_Details.dat");
+                var detailsPath = details[scenName]
+                    .OrderByDescending(f => new FileInfo(f).Length)
+                    .FirstOrDefault();
                 var mapName = ExtractMapName(scenName);
 
                 found[scenName] = new DiscoveredScenario(
@@ -87,7 +98,7 @@ public sealed partial class ScenarioScanner
                     mode,
                     slots,
                     defFile,
-                    File.Exists(detailsPath) ? detailsPath : details[scenName].FirstOrDefault());
+                    detailsPath);
             }
         }
 
@@ -124,14 +135,23 @@ public sealed partial class ScenarioScanner
 
             foreach (var entry in archive.Entries.Values)
             {
-                if (!Path.GetFileName(entry.Path).Equals("CommandZone.ndfbin",StringComparison.OrdinalIgnoreCase)) continue;
-                var table=new DescriptorTable(archive.ReadEntry(entry));
-                foreach(var row in table.Read("TGameDesignAddOn_CommandPoints"))
+                if (!Path.GetFileName(entry.Path).Equals("CommandZone.ndfbin", StringComparison.OrdinalIgnoreCase)) continue;
+                var bytes = archive.ReadEntry(entry);
+                if (NdfBinaryContainer.IsBinaryNdf(bytes))
                 {
-                    var name=table.Text(row.Integer("Name"));
-                    var points=row.Integer("Points");
-                    if(string.IsNullOrWhiteSpace(name) || points<0 || !seen.Add(name)) continue;
-                    zones.Add(new(){ZoneName=name,OriginalPoints=points,Points=points});
+                    var db = NdfBinaryDatabase.Load(bytes);
+                    new NdfBinaryRewrite(replaceObject: obj =>
+                    {
+                        if (obj.ClassName == "TGameDesignAddOn_CommandPoints" && obj.Get("Points") is { } ptsVal)
+                        {
+                            var zName = obj.Get("Name") is NdfBinaryValue.Text t ? t.Value : $"Zone {zones.Count + 1}";
+                            if (int.TryParse(ptsVal.Describe(), out var pts) && pts >= 0 && seen.Add(zName))
+                            {
+                                zones.Add(new() { ZoneName = zName, OriginalPoints = pts, Points = pts });
+                            }
+                        }
+                        return null;
+                    }).Apply(db);
                 }
             }
         }

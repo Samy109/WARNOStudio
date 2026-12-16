@@ -141,16 +141,16 @@ public sealed class ModBuilderService
                 throw new InvalidDataException($"No runtime files in {source.ModName}.");
         }
         foreach(var entry in activeScenarios) ScenarioBuilder.Validate(entry);
-        void DeployExtras()
+        async Task DeployExtrasAsync(string? targetModDir)
         {
             foreach(var entry in activeScenarios)
-                log($"Scenario source only: {_scenarioBuilder.GenerateScenarioSource(entry)}");
+                await _scenarioBuilder.BuildAndPackScenarioAsync(paths, entry, targetModDir, log, ct);
             if(activeGraphs.Count>0) _runtimeLoader.InstallAndDeployGraphs(paths,project,log);
             else _runtimeLoader.ClearDeployedGraphs(paths);
         }
         if(activeSources.Count==0 && !hasData)
         {
-            DeployExtras();
+            await DeployExtrasAsync(null);
             return;
         }
         var saved = Path.Combine(paths.SavedModsRoot,modFolderName);
@@ -220,7 +220,7 @@ public sealed class ModBuilderService
         await File.WriteAllTextAsync(Path.Combine(saved,"warnostudio-input.sha256"),ModMaintenanceService.InputHash(project),ct);
         if(activate)
         {
-            DeployExtras();
+            await DeployExtrasAsync(saved);
             log("Activating mod in WARNO...");
             _activator.ActivateMod(paths, modFolderName, log, containedIds);
         }
@@ -266,6 +266,13 @@ public sealed class ModBuilderService
                     continue;
                 }
 
+                // Automatically rebase outdated Workshop mods across WARNO revisions when enabled
+                if (project.Sources.AutoMigrateOlderVersions && src.Kind == SourceModKind.WorkshopCompiled && rebaseReport.InstalledRevision > 0)
+                {
+                    var rebasedRoot = _rebaser.TryRebaseCompiledMod(paths, src, sourceRoot, rebaseReport.InstalledRevision, log);
+                    if (rebasedRoot is not null) sourceRoot = rebasedRoot;
+                }
+
                 log($"  Staging '{src.ModName}'...");
                 foreach (var folder in MergePlannerService.RuntimeFolders)
                 {
@@ -292,8 +299,8 @@ public sealed class ModBuilderService
                         var dest = Path.Combine(stageDir, rel);
                         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
-                        // When overwriting a compiled EUG0/CNDF database, compare against vanilla baseline so untouched copies don't clobber real edits and non-conflicting chunks merge!
-                        if (File.Exists(dest) && rel.EndsWith(".ndfbin", StringComparison.OrdinalIgnoreCase))
+                        // When overwriting a compiled EUG0/CNDF database (.ndfbin or .txn), perform full 3-way semantic binary NDF merge!
+                        if (File.Exists(dest) && (rel.EndsWith(".ndfbin", StringComparison.OrdinalIgnoreCase) || rel.EndsWith(".txn", StringComparison.OrdinalIgnoreCase)))
                         {
                             var existingBytes = await File.ReadAllBytesAsync(dest, ct);
                             var incomingBytes = await File.ReadAllBytesAsync(file, ct);
