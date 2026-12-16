@@ -579,4 +579,73 @@ public sealed class CoreAndNdfTests
         Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("SoundDescriptors.ndf"));
         Assert.Equal(9, bundle.GeneratedAdditiveOperations.Count);
     }
+
+    [Fact]
+    public void LegacyCombinedModImporter_DiscoversAndResolvesByNameAndWorkshopId()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "WarnoLegacyImportTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var savedMod = Path.Combine(tempRoot, "Saved", "OldCombinedPack");
+            Directory.CreateDirectory(savedMod);
+            File.WriteAllText(Path.Combine(savedMod, "combined-mod-state.json"), """
+                {
+                  "sources": [
+                    { "name": "Freedom Mod", "workshopId": "3019284711" },
+                    { "name": "Sound Pack", "workshopId": "9999999" }
+                  ]
+                }
+                """);
+
+            var paths = new WarnoPaths(tempRoot, Path.Combine(tempRoot, "Mods"), Path.Combine(tempRoot, "Workshop"), Path.Combine(tempRoot, "Saved"));
+            var installed = new List<InstalledMod>
+            {
+                new("Freedom Mod", @"C:\Workshop\3019284711", SourceModKind.WorkshopCompiled, "3019284711", 136000, 4, []),
+                new("Sound Pack", @"C:\Workshop\8888888", SourceModKind.WorkshopCompiled, "8888888", 136000, 4, []) // re-published under new ID!
+            };
+
+            var importer = new LegacyCombinedModImporter();
+            var records = importer.Discover(paths, installed);
+            var rec = Assert.Single(records);
+            Assert.Equal("OldCombinedPack", rec.ModName);
+            Assert.Equal(2, rec.ResolvedSources.Count);
+            Assert.Equal("8888888", rec.ResolvedSources[1].WorkshopId); // matched by name!
+
+            var project = importer.ToModProject(rec);
+            Assert.Equal("OldCombinedPack", project.Name);
+            Assert.Equal(2, project.Sources.Entries.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ModRebaserService_DetectsOutdatedWorkshopModsAndVerifiesBinaryIntegrity()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "WarnoRebaseTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tempRoot, "Data", "PC", "136000"));
+            var modOut = Path.Combine(tempRoot, "OutMod");
+            Directory.CreateDirectory(modOut);
+            var validBin = NdfBinaryContainer.Compress(System.Text.Encoding.ASCII.GetBytes("TOC0\0\0\0\0PAYLOAD"), NdfBinaryContainer.HeaderSize);
+            File.WriteAllBytes(Path.Combine(modOut, "test.ndfbin"), validBin);
+
+            var paths = new WarnoPaths(tempRoot, Path.Combine(tempRoot, "Mods"), Path.Combine(tempRoot, "Workshop"), Path.Combine(tempRoot, "Saved"));
+            var report = new ModRebaserService().InspectForRebase(paths,
+            [
+                new SourceModEntry { ModName = "OldMod", Kind = SourceModKind.WorkshopCompiled, ModGenVersion = 132000, Enabled = true }
+            ]);
+
+            Assert.Equal(136000, report.InstalledRevision);
+            Assert.Single(report.OutdatedModNames);
+            Assert.Equal(1, ModRebaserService.VerifyCompiledModIntegrity(modOut));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

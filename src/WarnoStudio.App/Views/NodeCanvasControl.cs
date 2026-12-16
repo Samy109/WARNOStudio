@@ -8,12 +8,13 @@ namespace WarnoStudio.App.Views;
 
 /// <summary>
 /// Interactive 2D visual node-graph canvas with drag-and-drop node positioning,
-/// smooth bezier wires, color-coded node headers (When / If / Do / Rule), and click selection.
+/// interactive port-to-port bezier wire creation, right-click unwiring, and click selection.
 /// </summary>
 public sealed class NodeCanvasControl : Control
 {
     private const double NodeWidth = 196;
     private const double NodeHeight = 76;
+    private const double PortHitRadius = 13;
 
     public static readonly StyledProperty<LogicGraph?> GraphProperty =
         AvaloniaProperty.Register<NodeCanvasControl, LogicGraph?>(nameof(Graph));
@@ -28,6 +29,8 @@ public sealed class NodeCanvasControl : Control
 
     private LogicNode? _draggingNode;
     private Point _dragOffset;
+    private LogicNode? _wiringFromNode;
+    private Point _wireCursorPos;
 
     static NodeCanvasControl()
     {
@@ -57,7 +60,6 @@ public sealed class NodeCanvasControl : Control
         var bounds = new Rect(Bounds.Size);
         context.FillRectangle(new SolidColorBrush(Color.Parse("#0B0F14")), bounds);
 
-        // Subtle tactical dot/grid background
         var gridPen = new Pen(new SolidColorBrush(Color.Parse("#1A222D")), 1);
         for (double x = 0; x < bounds.Width; x += 28)
             context.DrawLine(gridPen, new Point(x, 0), new Point(x, bounds.Height));
@@ -68,19 +70,22 @@ public sealed class NodeCanvasControl : Control
         if (graph is null || graph.Nodes.Count == 0)
         {
             var hint = new FormattedText(
-                "Click '+ Wire' on any node in the catalog to place it on this canvas. Drag nodes to arrange.",
+                "Use Easy Builder or '+ Wire' from the catalog. Drag nodes to move; drag from a right port dot to wire; right-click a node to unwire.",
                 System.Globalization.CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight,
                 Typeface.Default,
-                13,
-                new SolidColorBrush(Color.Parse("#8B949E")));
-            context.DrawText(hint, new Point(24, 24));
+                12,
+                new SolidColorBrush(Color.Parse("#8B949E")))
+            {
+                MaxTextWidth = Math.Max(100, bounds.Width - 48)
+            };
+            context.DrawText(hint, new Point(20, 20));
             return;
         }
 
         var nodeById = graph.Nodes.ToDictionary(n => n.Id);
 
-        // Draw smooth bezier wires first
+        // Draw committed bezier wires
         var wirePen = new Pen(new SolidColorBrush(Color.Parse("#E5A93B")), 2.2);
         foreach (var edge in graph.Edges)
         {
@@ -90,17 +95,14 @@ public sealed class NodeCanvasControl : Control
                 continue;
             }
 
-            var start = new Point(from.X + NodeWidth, from.Y + NodeHeight / 2);
-            var end = new Point(to.X, to.Y + NodeHeight / 2);
-            var dx = Math.Max(48, Math.Abs(end.X - start.X) * 0.5);
+            DrawBezierWire(context, wirePen, GetOutputPort(from), GetInputPort(to));
+        }
 
-            var geo = new StreamGeometry();
-            using (var ctx = geo.Open())
-            {
-                ctx.BeginFigure(start, false);
-                ctx.CubicBezierTo(new Point(start.X + dx, start.Y), new Point(end.X - dx, end.Y), end);
-            }
-            context.DrawGeometry(null, wirePen, geo);
+        // Draw live drag-in-progress preview wire
+        if (_wiringFromNode is not null)
+        {
+            var previewPen = new Pen(new SolidColorBrush(Color.Parse("#58A6FF")), 2.4, DashStyle.Dash);
+            DrawBezierWire(context, previewPen, GetOutputPort(_wiringFromNode), _wireCursorPos);
         }
 
         // Draw nodes
@@ -114,7 +116,6 @@ public sealed class NodeCanvasControl : Control
             var border = new Pen(new SolidColorBrush(isSelected ? Color.Parse("#FFFFFF") : accent), isSelected ? 2.2 : 1.4);
             context.DrawRectangle(bg, border, rect, 8, 8);
 
-            // Header bar
             var headerRect = new Rect(node.X + 1, node.Y + 1, NodeWidth - 2, 22);
             context.FillRectangle(new SolidColorBrush(Color.FromArgb(55, accent.R, accent.G, accent.B)), headerRect);
 
@@ -156,9 +157,10 @@ public sealed class NodeCanvasControl : Control
             };
             context.DrawText(subText, new Point(node.X + 10, node.Y + 49));
 
-            // Input/output port dots
-            context.DrawEllipse(new SolidColorBrush(accent), null, new Point(node.X, node.Y + NodeHeight / 2), 4.5, 4.5);
-            context.DrawEllipse(new SolidColorBrush(accent), null, new Point(node.X + NodeWidth, node.Y + NodeHeight / 2), 4.5, 4.5);
+            // Input (left) and Output (right) port circles
+            var portStroke = new Pen(Brushes.White, 1.2);
+            context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetInputPort(node), 5.5, 5.5);
+            context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetOutputPort(node), 5.5, 5.5);
         }
     }
 
@@ -169,11 +171,44 @@ public sealed class NodeCanvasControl : Control
         if (graph is null) return;
 
         var pt = e.GetPosition(this);
+        var props = e.GetCurrentPoint(this).Properties;
+
+        // Right-click a node to clear its outgoing wires
+        if (props.IsRightButtonPressed)
+        {
+            for (var i = graph.Nodes.Count - 1; i >= 0; i--)
+            {
+                var node = graph.Nodes[i];
+                if (new Rect(node.X, node.Y, NodeWidth, NodeHeight).Contains(pt))
+                {
+                    graph.Edges.RemoveAll(edge => edge.FromNodeId == node.Id);
+                    InvalidateVisual();
+                    return;
+                }
+            }
+            return;
+        }
+
+        // 1. Check output ports first so dragging from a right port starts interactive wire creation!
         for (var i = graph.Nodes.Count - 1; i >= 0; i--)
         {
             var node = graph.Nodes[i];
-            var rect = new Rect(node.X, node.Y, NodeWidth, NodeHeight);
-            if (rect.Contains(pt))
+            if (Distance(pt, GetOutputPort(node)) <= PortHitRadius)
+            {
+                SelectedNode = node;
+                _wiringFromNode = node;
+                _wireCursorPos = pt;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                return;
+            }
+        }
+
+        // 2. Otherwise drag the node card itself
+        for (var i = graph.Nodes.Count - 1; i >= 0; i--)
+        {
+            var node = graph.Nodes[i];
+            if (new Rect(node.X, node.Y, NodeWidth, NodeHeight).Contains(pt))
             {
                 SelectedNode = node;
                 _draggingNode = node;
@@ -191,22 +226,84 @@ public sealed class NodeCanvasControl : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_draggingNode is null) return;
-
         var pt = e.GetPosition(this);
-        _draggingNode.X = Math.Max(8, pt.X - _dragOffset.X);
-        _draggingNode.Y = Math.Max(8, pt.Y - _dragOffset.Y);
-        InvalidateVisual();
+
+        if (_wiringFromNode is not null)
+        {
+            _wireCursorPos = pt;
+            InvalidateVisual();
+            return;
+        }
+
+        if (_draggingNode is not null)
+        {
+            _draggingNode.X = Math.Max(8, pt.X - _dragOffset.X);
+            _draggingNode.Y = Math.Max(8, pt.Y - _dragOffset.Y);
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        var pt = e.GetPosition(this);
+
+        if (_wiringFromNode is not null && Graph is not null)
+        {
+            var source = _wiringFromNode;
+            _wiringFromNode = null;
+            e.Pointer.Capture(null);
+
+            // Connect to any target node whose body or input port contains the drop point
+            for (var i = Graph.Nodes.Count - 1; i >= 0; i--)
+            {
+                var target = Graph.Nodes[i];
+                if (target.Id == source.Id) continue;
+
+                var hitInput = Distance(pt, GetInputPort(target)) <= PortHitRadius + 6 ||
+                               new Rect(target.X, target.Y, NodeWidth, NodeHeight).Contains(pt);
+                if (!hitInput) continue;
+
+                var exists = Graph.Edges.Any(edge => edge.FromNodeId == source.Id && edge.ToNodeId == target.Id);
+                if (!exists)
+                {
+                    Graph.Edges.Add(new LogicEdge
+                    {
+                        FromNodeId = source.Id,
+                        FromPort = "then",
+                        ToNodeId = target.Id,
+                        ToPort = "exec"
+                    });
+                }
+                break;
+            }
+
+            InvalidateVisual();
+            return;
+        }
+
         if (_draggingNode is not null)
         {
             _draggingNode = null;
             e.Pointer.Capture(null);
         }
+    }
+
+    private static Point GetInputPort(LogicNode n) => new(n.X, n.Y + NodeHeight / 2);
+    private static Point GetOutputPort(LogicNode n) => new(n.X + NodeWidth, n.Y + NodeHeight / 2);
+
+    private static double Distance(Point a, Point b) => double.Hypot(a.X - b.X, a.Y - b.Y);
+
+    private static void DrawBezierWire(DrawingContext context, Pen pen, Point start, Point end)
+    {
+        var dx = Math.Max(48, Math.Abs(end.X - start.X) * 0.5);
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(start, false);
+            ctx.CubicBezierTo(new Point(start.X + dx, start.Y), new Point(end.X - dx, end.Y), end);
+        }
+        context.DrawGeometry(null, pen, geo);
     }
 
     private static Color GetKindColor(LogicNodeKind kind) => kind switch

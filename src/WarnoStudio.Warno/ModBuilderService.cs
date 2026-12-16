@@ -23,6 +23,7 @@ public sealed class ModBuilderService
     private readonly SourceDeltaAnalyzer _deltaAnalyzer = new();
     private readonly ScenarioBuilder _scenarioBuilder = new();
     private readonly RuntimeLoaderService _runtimeLoader = new();
+    private readonly ModRebaserService _rebaser = new();
 
     public MergePlanReport AnalyzeMergePlan(WarnoPaths paths, ModProject project, CancellationToken ct = default) =>
         _mergePlanner.Analyze(paths, project, ct);
@@ -185,6 +186,9 @@ public sealed class ModBuilderService
         CancellationToken ct)
     {
         log($"Analyzing merge plan for {activeSources.Count} source mod(s)...");
+        var rebaseReport = _rebaser.InspectForRebase(paths, activeSources);
+        foreach (var note in rebaseReport.MigrationNotes) log($"  [Rebase] {note}");
+
         var report = _mergePlanner.Analyze(paths, project, ct);
         foreach (var note in report.Notes) log($"  {note}");
         log($"Merge plan: {report.TotalFiles} files ({report.ConflictCount} priority conflicts resolved by order).");
@@ -239,15 +243,16 @@ public sealed class ModBuilderService
                         var dest = Path.Combine(stageDir, rel);
                         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
-                        // When overwriting a compiled EUG0/CNDF database, run chunk-aware comparison so untouched vanilla copies don't clobber real edits.
+                        // When overwriting a compiled EUG0/CNDF database, compare against vanilla baseline so untouched copies don't clobber real edits and non-conflicting chunks merge!
                         if (File.Exists(dest) && rel.EndsWith(".ndfbin", StringComparison.OrdinalIgnoreCase))
                         {
                             var existingBytes = await File.ReadAllBytesAsync(dest, ct);
                             var incomingBytes = await File.ReadAllBytesAsync(file, ct);
                             if (NdfBinaryContainer.IsBinaryNdf(existingBytes) && NdfBinaryContainer.IsBinaryNdf(incomingBytes))
                             {
+                                var vanillaBytes = _rebaser.TryReadVanillaCompiledNdf(paths.WarnoRoot, rebaseReport.InstalledRevision, rel);
                                 var merge = BinaryNdfInspector.MergeCompiledDatabases(
-                                    null, src.ModName, incomingBytes, "lower-priority mod", existingBytes);
+                                    vanillaBytes, src.ModName, incomingBytes, "lower-priority mod", existingBytes);
                                 foreach (var n in merge.Notes) log($"    {n}");
                                 await File.WriteAllBytesAsync(dest, merge.ResultingBytes, ct);
                                 continue;
@@ -274,6 +279,9 @@ public sealed class ModBuilderService
 
             // Write combined Config.ini using primary mod's manifest as base and updating Name/Config keys.
             WriteCombinedConfigIni(paths, activeSources, modFolderName, stageDir);
+
+            // Verify every staged EUG0/CNDF database before promoting!
+            ModRebaserService.VerifyCompiledModIntegrity(stageDir, log);
 
             // Atomic swap with rollback protection.
             if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true);

@@ -18,6 +18,7 @@ public sealed partial class HomeViewModel : ObservableObject
     private readonly IFileDialogService _dialogs;
     private readonly ModMaintenanceService _maintenance = new();
     private readonly ModBuilderService _builder = new();
+    private readonly LegacyCombinedModImporter _legacyImporter = new();
     private readonly Action<ModProject, StudioSection> _openProject;
 
     [ObservableProperty]
@@ -238,6 +239,40 @@ public sealed partial class HomeViewModel : ObservableObject
         {
             IsUpdatingOutdated = false;
         }
+    }
+
+    [RelayCommand]
+    private void ImportLegacyCombinedMods()
+    {
+        if (DetectedPaths is null)
+        {
+            LibraryNotice = "WARNO installation not detected.";
+            return;
+        }
+
+        var found = _legacyImporter.Discover(DetectedPaths, InstalledMods);
+        if (found.Count == 0)
+        {
+            LibraryNotice = "No legacy WARNOUltiMod / UltiAI MODerator combined mods found on disk.";
+            return;
+        }
+
+        var imported = 0;
+        foreach (var rec in found)
+        {
+            if (Projects.Any(p => p.Name.Equals(rec.ModName, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            var project = _legacyImporter.ToModProject(rec);
+            _projectStore.Save(project);
+            imported++;
+        }
+
+        ReloadProjects();
+        LibraryNotice = imported == 0
+            ? $"All {found.Count} legacy combined mod(s) are already in your WARNO Studio Library."
+            : $"Imported {imported} legacy combined mod(s) with priority order preserved.";
     }
 
     [RelayCommand]

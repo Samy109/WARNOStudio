@@ -767,6 +767,35 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </StackPanel>
+
+                <!-- Easy Builder Wizard (No wiring required) -->
+                <Separator Background="{StaticResource StudioBorderBrush}" Margin="0,4" />
+                <Grid ColumnDefinitions="Auto,8,1.1*,8,1.1*,8,70,8,1.1*,8,Auto">
+                  <TextBlock Grid.Column="0" Text="Easy Builder:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="2" ItemsSource="{Binding EasyWhenNodes}" SelectedItem="{Binding EasyWhenSelected}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
+                        <TextBlock Text="{Binding Title}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <ComboBox Grid.Column="4" ItemsSource="{Binding EasyIfNodes}" SelectedItem="{Binding EasyIfSelected}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
+                        <TextBlock Text="{Binding Title}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBox Grid.Column="6" Text="{Binding EasyIfValueText}" Watermark="Val" />
+                  <ComboBox Grid.Column="8" ItemsSource="{Binding EasyDoNodes}" SelectedItem="{Binding EasyDoSelected}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
+                        <TextBlock Text="{Binding Title}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="10" Classes="primary" Content="+ Build Rule" Command="{Binding BuildEasyRuntimeRuleCommand}" />
+                </Grid>
               </StackPanel>
             </Border>
 
@@ -856,11 +885,12 @@
                   </Border>
 
                   <!-- Inline Selected Node Parameter Editor -->
-                  <Grid ColumnDefinitions="1*,8,1.2*,8,Auto,8,Auto">
+                  <Grid ColumnDefinitions="1*,8,1.1*,8,Auto,8,Auto,8,Auto">
                     <TextBox Grid.Column="0" Text="{Binding EditNodeParamKey}" Watermark="Parameter key (e.g. value)" />
                     <TextBox Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="Parameter value (e.g. 40)" />
                     <Button Grid.Column="4" Classes="primary" Content="Apply Param" Command="{Binding ApplySelectedNodeParamCommand}" />
-                    <Button Grid.Column="6" Content="Delete Node" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
+                    <Button Grid.Column="6" Content="Unwire" Command="{Binding DisconnectSelectedNodeWiresCommand}" />
+                    <Button Grid.Column="8" Content="Delete Node" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
                   </Grid>
                 </StackPanel>
               </Border>

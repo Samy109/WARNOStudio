@@ -54,6 +54,9 @@ public sealed partial class StudioViewModel : ObservableObject
     public IReadOnlyList<EntityArchetype> EntityArchetypes { get; } = Enum.GetValues<EntityArchetype>();
     public IReadOnlyList<AdditiveOperationKind> AdditiveKinds { get; } = Enum.GetValues<AdditiveOperationKind>();
     public IReadOnlyList<LogicGraph> RuntimeTemplates { get; } = RuntimeNodeCatalog.CreateStarterTemplates();
+    public IReadOnlyList<RuntimeNodeDefinition> EasyWhenNodes => _nodeCatalog.PlainNodes.Where(n => n.Kind == LogicNodeKind.When).ToList();
+    public IReadOnlyList<RuntimeNodeDefinition> EasyIfNodes => _nodeCatalog.PlainNodes.Where(n => n.Kind == LogicNodeKind.If).ToList();
+    public IReadOnlyList<RuntimeNodeDefinition> EasyDoNodes => _nodeCatalog.PlainNodes.Where(n => n.Kind == LogicNodeKind.Do).ToList();
 
     [ObservableProperty]
     private string _projectName;
@@ -251,6 +254,19 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private string _editNodeParamValue = string.Empty;
 
+    // Easy Builder wizard fields
+    [ObservableProperty]
+    private RuntimeNodeDefinition? _easyWhenSelected;
+
+    [ObservableProperty]
+    private RuntimeNodeDefinition? _easyIfSelected;
+
+    [ObservableProperty]
+    private string _easyIfValueText = "10";
+
+    [ObservableProperty]
+    private RuntimeNodeDefinition? _easyDoSelected;
+
     [ObservableProperty]
     private string _gameLogText = "Click 'Read Game Log' after running a single-player match in WARNO.";
 
@@ -316,6 +332,9 @@ public sealed partial class StudioViewModel : ObservableObject
         _selectedManualList = ManualLists.FirstOrDefault();
 
         _selectedRuntimeGraph = AiGraphs.FirstOrDefault();
+        _easyWhenSelected = EasyWhenNodes.FirstOrDefault();
+        _easyIfSelected = EasyIfNodes.FirstOrDefault();
+        _easyDoSelected = EasyDoNodes.FirstOrDefault();
         RefreshSelectedGraphNodes();
         ApplyNodeCatalogFilter();
         RefreshLoaderStatus();
@@ -1146,6 +1165,80 @@ public sealed partial class StudioViewModel : ObservableObject
     private void DeleteSelectedCanvasNode()
     {
         RemoveNodeFromSelectedGraph(SelectedCanvasNode);
+    }
+
+    [RelayCommand]
+    private void DisconnectSelectedNodeWires()
+    {
+        if (SelectedRuntimeGraph is null || SelectedCanvasNode is null) return;
+        var removed = SelectedRuntimeGraph.Edges.RemoveAll(e =>
+            e.FromNodeId == SelectedCanvasNode.Id || e.ToNodeId == SelectedCanvasNode.Id);
+        CanvasRevision++;
+        StatusMessage = $"Disconnected {removed} wire(s) from '{SelectedCanvasNode.Title}'.";
+    }
+
+    [RelayCommand]
+    private void BuildEasyRuntimeRule()
+    {
+        if (EasyWhenSelected is null || EasyIfSelected is null || EasyDoSelected is null) return;
+        AiLogicEnabled = true;
+
+        var graph = new LogicGraph
+        {
+            Name = $"{EasyWhenSelected.Title} → {EasyDoSelected.Title}",
+            Summary = $"{EasyWhenSelected.Title}, {EasyIfSelected.Title} ({EasyIfValueText}) → {EasyDoSelected.Title}",
+            Enabled = true
+        };
+
+        var n1 = new LogicNode
+        {
+            Kind = EasyWhenSelected.Kind,
+            TypeKey = EasyWhenSelected.TypeKey,
+            Title = EasyWhenSelected.Title,
+            X = 16,
+            Y = 26,
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EasyWhenSelected.DefaultParamKey] = EasyWhenSelected.DefaultParamValue
+            }
+        };
+        var n2 = new LogicNode
+        {
+            Kind = EasyIfSelected.Kind,
+            TypeKey = EasyIfSelected.TypeKey,
+            Title = EasyIfSelected.Title,
+            X = 248,
+            Y = 26,
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EasyIfSelected.DefaultParamKey] = string.IsNullOrWhiteSpace(EasyIfValueText) ? EasyIfSelected.DefaultParamValue : EasyIfValueText.Trim()
+            }
+        };
+        var n3 = new LogicNode
+        {
+            Kind = EasyDoSelected.Kind,
+            TypeKey = EasyDoSelected.TypeKey,
+            Title = EasyDoSelected.Title,
+            X = 248,
+            Y = 134,
+            Parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [EasyDoSelected.DefaultParamKey] = EasyDoSelected.DefaultParamValue
+            }
+        };
+
+        graph.Nodes.Add(n1);
+        graph.Nodes.Add(n2);
+        graph.Nodes.Add(n3);
+        graph.Edges.Add(new LogicEdge { FromNodeId = n1.Id, FromPort = "then", ToNodeId = n2.Id, ToPort = "exec" });
+        graph.Edges.Add(new LogicEdge { FromNodeId = n2.Id, FromPort = "true", ToNodeId = n3.Id, ToPort = "exec" });
+
+        Project.AiLogic.Graphs.Add(graph);
+        AiGraphs.Add(graph);
+        SelectedRuntimeGraph = graph;
+        RefreshPlan();
+        CanvasRevision++;
+        StatusMessage = $"Easy Builder created '{graph.Name}'.";
     }
 
     [RelayCommand]
