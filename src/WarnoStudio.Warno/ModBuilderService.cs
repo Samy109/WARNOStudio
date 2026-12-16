@@ -534,9 +534,27 @@ public sealed class ModBuilderService
             }
         }
 
+        string ResolveOrMaterialize(string relativeNdfPath)
+        {
+            var canonical = WarnoRulePresets.Canonical(relativeNdfPath);
+            var target = BuildFiles.DataFile(modSourceDir, canonical);
+            if (!File.Exists(target))
+            {
+                // Current WARNO CreateNewMod.py extracts vanilla files under Mods\<ModName>\base\GameData\...
+                // Copy the file from base\ into the mod's overlay tree before patching.
+                var baseCopy = BuildFiles.DataFile(Path.Combine(modSourceDir, "base"), canonical);
+                if (File.Exists(baseCopy))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(baseCopy, target, overwrite: true);
+                }
+            }
+            return target;
+        }
+
         foreach (var op in additives)
         {
-            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(op.RelativeNdfPath));
+            var target = ResolveOrMaterialize(op.RelativeNdfPath);
             if (!File.Exists(target))
             {
                 throw new FileNotFoundException($"Missing additive target {op.RelativeNdfPath}.");
@@ -552,7 +570,7 @@ public sealed class ModBuilderService
 
         foreach (var rule in rules)
         {
-            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(rule.RelativeNdfPath));
+            var target = ResolveOrMaterialize(rule.RelativeNdfPath);
             if (!File.Exists(target))
             {
                 throw new FileNotFoundException($"Mod does not contain '{rule.RelativeNdfPath}'.");
@@ -567,7 +585,7 @@ public sealed class ModBuilderService
 
         foreach (var ov in overrides)
         {
-            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(ov.RelativeNdfPath));
+            var target = ResolveOrMaterialize(ov.RelativeNdfPath);
             if (!File.Exists(target))
             {
                 throw new FileNotFoundException($"Mod does not contain '{ov.RelativeNdfPath}'.");
@@ -602,6 +620,7 @@ public sealed class ModBuilderService
         {
             FileName = pythonExe,
             WorkingDirectory = workingDir,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -611,6 +630,13 @@ public sealed class ModBuilderService
         foreach (var arg in args) psi.ArgumentList.Add(arg);
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {scriptName}.");
+        // Answer any interactive y/n prompt (e.g. GenerateMod.py PromptRemoveUnchangedFiles) and close stdin so it never hangs.
+        try
+        {
+            await proc.StandardInput.WriteLineAsync("y");
+            proc.StandardInput.Close();
+        }
+        catch { }
         proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) log(e.Data); };
         proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) log(e.Data); };
         proc.BeginOutputReadLine();

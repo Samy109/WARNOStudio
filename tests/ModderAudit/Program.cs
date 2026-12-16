@@ -247,9 +247,11 @@ try
 }
 finally { root.Delete(true); }
 
-if(args.Length==1)
+var liveSdk = args.Any(a => a.Equals("--live-sdk", StringComparison.OrdinalIgnoreCase));
+var warnoArg = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
+if(warnoArg is not null)
 {
-    var paths = new WarnoPaths(args[0],Path.Combine(args[0],"Mods"),"","");
+    var paths = new WarnoPaths(warnoArg,Path.Combine(warnoArg,"Mods"),"","");
     var vanilla=new VanillaArchive();
     var files=vanilla.ListNdfFiles(paths);
     Console.WriteLine($"Archive NDF files {files.Count}, UI choices {WarnoRulePresets.CommonNdfFiles.Count}");
@@ -309,9 +311,13 @@ if(args.Length==1)
         Check($"only {category} factory units under category interpretation",()=>extra.Count==0);
     }
 }
-var liveWarno = args.Length == 1 ? new WarnoPaths(args[0], Path.Combine(args[0], "Mods"), "", "") : null;
+var liveWarno = warnoArg is not null ? new WarnoPaths(warnoArg, Path.Combine(warnoArg, "Mods"), "", "") : null;
 ExtendedChecks.Run(Check, Rejects, root.FullName, liveWarno);
 FullWorkflowE2E.Run(Check, liveWarno);
+if (liveSdk && warnoArg is not null)
+{
+    LiveSdkE2E.Run(Check, warnoArg);
+}
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed==0 ? 0 : 1;
 
