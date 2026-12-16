@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using WarnoStudio.App.Services;
 using WarnoStudio.App.ViewModels;
 using WarnoStudio.App.Views;
 using WarnoStudio.Core.Models;
@@ -29,8 +30,10 @@ public partial class App : Application
             var locator = new WarnoLocator();
             var scanner = new ModScanner();
 
-            var mainVm = new MainWindowViewModel(projectStore, buildPlanner, locator, scanner);
-            var window = new MainWindow { DataContext = mainVm };
+            MainWindow? window = null;
+            var dialogs = new AvaloniaFileDialogService(() => window);
+            var mainVm = new MainWindowViewModel(projectStore, buildPlanner, locator, scanner, dialogs);
+            window = new MainWindow { DataContext = mainVm };
             desktop.MainWindow = window;
 
             var args = desktop.Args ?? [];
@@ -115,6 +118,7 @@ public partial class App : Application
             buildPlanner,
             new ModBuilderService(),
             new VanillaArchive(),
+            new AvaloniaFileDialogService(() => window),
             mainVm.Home.DetectedPaths,
             mainVm.Home.InstalledMods,
             StudioSection.Sources,

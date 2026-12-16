@@ -55,12 +55,19 @@
                          FontSize="12" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Content="Import" Command="{Binding ImportProjectCommand}" />
               <Button Content="Quick Combine" Command="{Binding QuickCombineCommand}" />
               <Button Classes="primary" Content="+ New Mod Project" Command="{Binding NewModProjectCommand}" />
             </StackPanel>
           </Grid>
 
-          <Separator Grid.Row="1" Margin="0,0,0,12" Background="{StaticResource StudioBorderBrush}" />
+          <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12">
+            <Separator Background="{StaticResource StudioBorderBrush}" />
+            <TextBlock Text="{Binding LibraryNotice}"
+                       IsVisible="{Binding LibraryNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{StaticResource StudioAccentBrush}"
+                       FontSize="12" />
+          </StackPanel>
 
           <ScrollViewer Grid.Row="2">
             <ItemsControl ItemsSource="{Binding Projects}">
@@ -83,6 +90,9 @@
                         <Button Classes="primary"
                                 Content="Open Studio"
                                 Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenExistingProjectCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Content="Export"
+                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ExportProjectCommand}"
                                 CommandParameter="{Binding}" />
                         <Button Content="Delete"
                                 Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteProjectCommand}"

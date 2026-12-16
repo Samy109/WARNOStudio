@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using WarnoStudio.App.Services;
 using WarnoStudio.Core.Models;
 using WarnoStudio.Core.Services;
 using WarnoStudio.Warno;
@@ -9,10 +10,16 @@ namespace WarnoStudio.App.ViewModels;
 
 public sealed partial class HomeViewModel : ObservableObject
 {
+    private static readonly FileFilterSpec ProjectFilter = new("WARNO Studio Project (*.warnoproject.json)", ["*.warnoproject.json", "*.json"]);
+
     private readonly ProjectStore _projectStore;
     private readonly WarnoLocator _locator;
     private readonly ModScanner _scanner;
+    private readonly IFileDialogService _dialogs;
     private readonly Action<ModProject, StudioSection> _openProject;
+
+    [ObservableProperty]
+    private string _libraryNotice = string.Empty;
 
     [ObservableProperty]
     private string _warnoStatusTitle = "Searching for WARNO...";
@@ -35,11 +42,13 @@ public sealed partial class HomeViewModel : ObservableObject
         ProjectStore projectStore,
         WarnoLocator locator,
         ModScanner scanner,
+        IFileDialogService dialogs,
         Action<ModProject, StudioSection> openProject)
     {
         _projectStore = projectStore;
         _locator = locator;
         _scanner = scanner;
+        _dialogs = dialogs;
         _openProject = openProject;
 
         RefreshEnvironment();
@@ -140,5 +149,42 @@ public sealed partial class HomeViewModel : ObservableObject
         if (project is null) return;
         _projectStore.Delete(project);
         Projects.Remove(project);
+    }
+
+    [RelayCommand]
+    private async Task ImportProjectAsync()
+    {
+        var path = await _dialogs.PickOpenFileAsync("Import WARNO Studio Project", ProjectFilter);
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            var imported = _projectStore.ImportProjectFromFile(path);
+            ReloadProjects();
+            LibraryNotice = $"Imported project '{imported.Name}'.";
+        }
+        catch (Exception ex)
+        {
+            LibraryNotice = $"Import failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportProjectAsync(ModProject? project)
+    {
+        if (project is null) return;
+        var suggested = $"{project.Name}.warnoproject.json";
+        var path = await _dialogs.PickSaveFileAsync("Export WARNO Studio Project", suggested, "warnoproject.json", ProjectFilter);
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            ProjectStore.ExportProjectToFile(project, path);
+            LibraryNotice = $"Exported '{project.Name}' to {Path.GetFileName(path)}.";
+        }
+        catch (Exception ex)
+        {
+            LibraryNotice = $"Export failed: {ex.Message}";
+        }
     }
 }

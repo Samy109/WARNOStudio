@@ -99,6 +99,38 @@ public sealed class ProjectStore
         }
     }
 
+    public static void ExportProjectToFile(ModProject project, string destinationPath)
+    {
+        var json = JsonSerializer.Serialize(project, JsonOptions);
+        File.WriteAllText(destinationPath, json);
+    }
+
+    public ModProject ImportProjectFromFile(string sourcePath)
+    {
+        var json = File.ReadAllText(sourcePath);
+        var project = JsonSerializer.Deserialize<ModProject>(json, JsonOptions)
+            ?? throw new InvalidDataException("Not a valid WARNO Studio project file.");
+
+        // Assign a fresh ID on import so importing a shared project never overwrites an existing local one.
+        project.Id = Guid.NewGuid().ToString("N");
+        project.UpdatedUtc = DateTimeOffset.UtcNow;
+        Save(project);
+        return project;
+    }
+
+    public static void ExportDataProfileToFile(DataChangesLayer data, string destinationPath)
+    {
+        var json = JsonSerializer.Serialize(data, JsonOptions);
+        File.WriteAllText(destinationPath, json);
+    }
+
+    public static DataChangesLayer ImportDataProfileFromFile(string sourcePath)
+    {
+        var json = File.ReadAllText(sourcePath);
+        return JsonSerializer.Deserialize<DataChangesLayer>(json, JsonOptions)
+            ?? throw new InvalidDataException("Not a valid WARNO Studio rules profile.");
+    }
+
     private static string SanitizeFileName(string name)
     {
         var invalid = Path.GetInvalidFileNameChars();

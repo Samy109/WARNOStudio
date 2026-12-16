@@ -413,4 +413,36 @@ public sealed class CoreAndNdfTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void ProjectStore_ExportsAndImports_ProjectsAndRulesProfiles()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "WarnoExportImportTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var store = new ProjectStore(Path.Combine(tempDir, "Projects"));
+            var original = new ModProject { Name = "Shared Overhaul" };
+            original.Data.SimpleRules.Add(new BalanceRule { Name = "Tank +20%", Value = 20 });
+
+            var exportedProjPath = Path.Combine(tempDir, "shared.warnoproject.json");
+            ProjectStore.ExportProjectToFile(original, exportedProjPath);
+            var importedProj = store.ImportProjectFromFile(exportedProjPath);
+
+            Assert.Equal("Shared Overhaul", importedProj.Name);
+            Assert.NotEqual(original.Id, importedProj.Id);
+            Assert.Single(importedProj.Data.SimpleRules);
+
+            var exportedRulesPath = Path.Combine(tempDir, "rules.warnorules.json");
+            ProjectStore.ExportDataProfileToFile(original.Data, exportedRulesPath);
+            var importedRules = ProjectStore.ImportDataProfileFromFile(exportedRulesPath);
+
+            Assert.Single(importedRules.SimpleRules);
+            Assert.Equal("Tank +20%", importedRules.SimpleRules[0].Name);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

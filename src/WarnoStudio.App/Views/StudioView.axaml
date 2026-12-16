@@ -223,6 +223,8 @@
               </StackPanel>
 
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button Content="Import Profile" Command="{Binding ImportDataProfileCommand}" />
+                <Button Content="Export Profile" Command="{Binding ExportDataProfileCommand}" />
                 <Button Content="Simple Rules" Command="{Binding SetSimpleModeCommand}" />
                 <Button Content="Advanced NDF" Command="{Binding SetAdvancedModeCommand}" />
               </StackPanel>

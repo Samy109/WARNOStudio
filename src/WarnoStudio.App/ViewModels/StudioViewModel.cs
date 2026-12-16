@@ -7,6 +7,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using WarnoStudio.App.Services;
 using WarnoStudio.Core.Models;
 using WarnoStudio.Core.Services;
 using WarnoStudio.Ndf;
@@ -27,10 +28,14 @@ public sealed record NdfPropertyRow(string ObjectName, string PropertyName, stri
 
 public sealed partial class StudioViewModel : ObservableObject
 {
+    private static readonly FileFilterSpec RulesFilter = new("WARNO Studio Rules Profile (*.warnorules.json)", ["*.warnorules.json", "*.json"]);
+    private static readonly FileFilterSpec WmlGraphFilter = new("WarnoModLoader Graph (*.wmlgraph)", ["*.wmlgraph"]);
+
     private readonly ProjectStore _projectStore;
     private readonly BuildPlanner _buildPlanner;
     private readonly ModBuilderService _modBuilder;
     private readonly VanillaArchive _vanillaArchive;
+    private readonly IFileDialogService _dialogs;
     private readonly ScenarioScanner _scenarioScanner = new();
     private readonly RuntimeLoaderService _runtimeLoader = new();
     private readonly RuntimeNodeCatalog _nodeCatalog = new();
@@ -245,6 +250,7 @@ public sealed partial class StudioViewModel : ObservableObject
         BuildPlanner buildPlanner,
         ModBuilderService modBuilder,
         VanillaArchive vanillaArchive,
+        IFileDialogService dialogs,
         WarnoPaths? warnoPaths,
         IReadOnlyList<InstalledMod> availableMods,
         StudioSection initialSection,
@@ -255,6 +261,7 @@ public sealed partial class StudioViewModel : ObservableObject
         _buildPlanner = buildPlanner;
         _modBuilder = modBuilder;
         _vanillaArchive = vanillaArchive;
+        _dialogs = dialogs;
         _warnoPaths = warnoPaths;
         AvailableMods = availableMods;
         _onClose = onClose;
@@ -897,52 +904,99 @@ public sealed partial class StudioViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ExportSelectedGraphWml()
+    private async Task ExportDataProfileAsync()
     {
-        if (SelectedRuntimeGraph is null) return;
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WARNO Studio", "SharedGraphs");
-        Directory.CreateDirectory(dir);
-        var safe = new string(SelectedRuntimeGraph.Name.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
-        var path = Path.Combine(dir, $"{(string.IsNullOrEmpty(safe) ? "graph" : safe)}.wmlgraph");
-        File.WriteAllText(path, WmlGraphSerializer.Write(SelectedRuntimeGraph));
-        StatusMessage = $"Exported .wmlgraph to {path}";
+        var path = await _dialogs.PickSaveFileAsync(
+            "Export Rules & NDF Profile",
+            $"{Project.Name}.warnorules.json",
+            "warnorules.json",
+            RulesFilter);
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            ProjectStore.ExportDataProfileToFile(Project.Data, path);
+            StatusMessage = $"Exported rules profile to {Path.GetFileName(path)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Export failed: {ex.Message}";
+        }
     }
 
     [RelayCommand]
-    private void ImportSharedGraphsWml()
+    private async Task ImportDataProfileAsync()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WARNO Studio", "SharedGraphs");
-        if (!Directory.Exists(dir))
-        {
-            Directory.CreateDirectory(dir);
-            StatusMessage = $"Place .wmlgraph files in {dir} and click Import again.";
-            return;
-        }
+        var path = await _dialogs.PickOpenFileAsync("Import Rules & NDF Profile", RulesFilter);
+        if (string.IsNullOrEmpty(path)) return;
 
-        var imported = 0;
-        foreach (var file in Directory.EnumerateFiles(dir, "*.wmlgraph"))
+        try
         {
-            try
+            var imported = ProjectStore.ImportDataProfileFromFile(path);
+            foreach (var r in imported.SimpleRules)
             {
-                var graph = WmlGraphSerializer.Read(File.ReadAllText(file));
-                if (AiGraphs.Any(g => g.Name.Equals(graph.Name, StringComparison.OrdinalIgnoreCase))) continue;
-                AiLogicEnabled = true;
-                Project.AiLogic.Graphs.Add(graph);
-                AiGraphs.Add(graph);
-                SelectedRuntimeGraph = graph;
-                imported++;
+                r.Id = Guid.NewGuid().ToString("N");
+                Project.Data.SimpleRules.Add(r);
+                SimpleRules.Add(r);
             }
-            catch
+            foreach (var ov in imported.NdfOverrides)
             {
-                // Skip invalid or unsafe files.
+                ov.Id = Guid.NewGuid().ToString("N");
+                Project.Data.NdfOverrides.Add(ov);
+                NdfOverrides.Add(ov);
             }
-        }
 
-        RefreshPlan();
-        CanvasRevision++;
-        StatusMessage = imported == 0
-            ? $"No new .wmlgraph files found in {dir}."
-            : $"Imported {imported} .wmlgraph file(s) from SharedGraphs.";
+            RefreshPlan();
+            StatusMessage = $"Imported {imported.SimpleRules.Count} rule(s) and {imported.NdfOverrides.Count} override(s) from {Path.GetFileName(path)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Import failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportSelectedGraphWmlAsync()
+    {
+        if (SelectedRuntimeGraph is null) return;
+        var safe = new string(SelectedRuntimeGraph.Name.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
+        var suggested = $"{(string.IsNullOrEmpty(safe) ? "graph" : safe)}.wmlgraph";
+
+        var path = await _dialogs.PickSaveFileAsync("Export WarnoModLoader Graph", suggested, "wmlgraph", WmlGraphFilter);
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            File.WriteAllText(path, WmlGraphSerializer.Write(SelectedRuntimeGraph));
+            StatusMessage = $"Exported '{SelectedRuntimeGraph.Name}' to {Path.GetFileName(path)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Export failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportSharedGraphsWmlAsync()
+    {
+        var path = await _dialogs.PickOpenFileAsync("Import WarnoModLoader Graph", WmlGraphFilter);
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            var graph = WmlGraphSerializer.Read(File.ReadAllText(path));
+            AiLogicEnabled = true;
+            Project.AiLogic.Graphs.Add(graph);
+            AiGraphs.Add(graph);
+            SelectedRuntimeGraph = graph;
+            RefreshPlan();
+            CanvasRevision++;
+            StatusMessage = $"Imported runtime graph '{graph.Name}' from {Path.GetFileName(path)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Import failed: {ex.Message}";
+        }
     }
 
     [RelayCommand]
