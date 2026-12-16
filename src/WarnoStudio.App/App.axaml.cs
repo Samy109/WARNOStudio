@@ -77,6 +77,20 @@ public partial class App : Application
 
         demoProject.Data.NdfOverrides.Add(new NdfOverride { RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf", ObjectName = "Descriptor_Unit_M1A1_Abrams_US", PropertyPath = "MaxSpeedInKmph", NewValue = "75 * KilometrePerHour" });
         demoProject.Data.NdfOverrides.Add(new NdfOverride { RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/Ammunition.ndf", ObjectName = "Ammo_Canon_AP_120mm_M829A1", PropertyPath = "PorteeMaximale", NewValue = "2450 * Metre" });
+        demoProject.Data.ManualLists.Add(new ManualObjectList
+        {
+            Name = "NATO Heavy Tanks",
+            RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
+            ObjectNames = ["Descriptor_Unit_M1A1_Abrams_US", "Descriptor_Unit_Leopard_2A4_RFA"]
+        });
+        demoProject.Data.AdditiveOperations.Add(new AdditiveOperation
+        {
+            Kind = AdditiveOperationKind.AppendListElement,
+            RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
+            TargetOrTemplateObject = "Descriptor_Unit_M1A1_Abrams_US",
+            PropertyName = "TagSet",
+            ValueOrElement = "'HeavyTank'"
+        });
 
         demoProject.Scenarios.Entries.Add(new ScenarioEntry
         {

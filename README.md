@@ -29,7 +29,12 @@ Instead of five disconnected tools with separate outputs, **WARNO Studio** is bu
 
 ### Home — Mod Library & Workspace
 
-Manage all your `.warnoproject.json` projects alongside every installed Steam Workshop and local editable SDK mod on your machine. Includes automatic Steam/Registry WARNO detection and a manual folder picker fallback.
+Manage all your `.warnoproject.json` projects alongside every installed Steam Workshop and local editable SDK mod on your machine.
+
+- **Automatic Steam/Registry WARNO detection** plus a manual folder picker fallback (**Set Folder**).
+- **Native Windows Import / Export** for sharing whole `.warnoproject.json` projects in one click.
+- **Check Outdated & Update Outdated:** Scans built projects against the installed WARNO revision, `ModData\base.zip` hash, and Workshop source timestamps, then cleanly rebuilds outdated modpacks (restoring untouched originals before `UpdateMod.py` so WARNO patches never cause merge conflicts, then re-applying your profile on top).
+- **Clean Built:** Removes a built mod from `WARNO\Mods`, `Saved Games\EugenSystems\WARNO\mod`, and `ActivatedMods` in one click.
 
 ![Home — Mod Library & Workspace](docs/screenshots/home.png)
 
@@ -53,7 +58,8 @@ Start from Vanilla WARNO or stack multiple installed mods in priority order (top
 Author custom balance rules without touching raw NDF syntax, or load a 1-click preset and customize it.
 
 - Target any WARNO `.ndf` file (`UniteDescriptor.ndf`, `Ammunition.ndf`, `AmmunitionMissiles.ndf`, `WeaponDescriptor.ndf`, `BuildingDescriptors.ndf`).
-- Filter by unit tag or name (e.g. `Tank`, `Reco`, `Abrams`), pick a property (`MaxPhysicalDamages`, `MaxSpeedInKmph`, `PorteeMaximale`, `Resource_CommandPoints`), choose `PercentChange`, `Multiply`, `Add`, or `Set`, and edit rules inline anytime.
+- Filter by unit tag/name (e.g. `Tank`, `Reco`, `Abrams`), target a hand-picked **Manual List** (`List:NATO Heavy Tanks`), or leave blank to edit every object in mass.
+- **Import Profile / Export Profile** (`.warnorules.json`) with native Windows file dialogs to share or reuse rule sets across projects.
 - **Preview Against WARNO** reads your installed `Mods\ModData\base.zip` and shows exact `OldValue → NewValue` diffs across every matched object before building.
 
 ![2. Units & Data — Simple Rules and Live WARNO Preview](docs/screenshots/data-simple.png)
@@ -65,7 +71,9 @@ Author custom balance rules without touching raw NDF syntax, or load a 1-click p
 Switch to **Advanced NDF** at any time to work on the exact same mod at full property depth.
 
 - **Live NDF File Browser:** Load and search parsed `.ndf` objects directly from WARNO's `base.zip`, inspect flattened properties, view decoded in-game **unit card portraits** (`.tgv` atlases), and click **Edit** on any property to add a format-preserving override.
-- **Create Complete Unit:** Generate synchronized overrides with 3 fresh unique GUIDs across `UniteDescriptor.ndf`, `WeaponDescriptor.ndf`, and `Ammunition.ndf`.
+- **Create Complete Entity (Multi-File):** Generate template-cloned objects with synchronized fresh GUIDs across WARNO's full cross-file dependency chain (`CompleteUnit`, `MissileUnit`, `Building`, `WeaponAndEffect` — spanning `UniteDescriptor`, `WeaponDescriptor`, `Ammunition`, `AmmunitionMissiles`, `MissileDescriptors`, `UniteCadavreDescriptor`, `ShowRoomUnits`, `SoundDescriptors`, `EffetsSurUnite`, and more).
+- **Manual Unit / Object Lists:** Build custom hand-picked checklists of units from the NDF browser and target them directly from Simple Rules (`List:<Name>`).
+- **Additive Operations:** Declaratively clone objects from templates (with fresh GUIDs), add new properties to objects, or append elements to any list property (`TagSet`, `ModulesDescriptors`, etc.).
 - **Cross-File Integrity Checker:** Validates enabled rules, overrides, and detects duplicate GUIDs before compilation.
 
 ![2. Units & Data — Advanced NDF Browser and Direct Overrides](docs/screenshots/data-advanced.png)
@@ -88,7 +96,7 @@ Convert skirmish scenarios between **Conquest** and **Destruction** and bundle t
 Build runtime game rules, match hooks, combat effect modifiers, variables, and tactical behaviors for the full **WarnoModLoader** framework — no C++ required.
 
 - **Plain-English Node Catalog + All 84 Game Hooks:** Start with approachable `1. When`, `2. If: Conditions`, `3. Do: Actions`, and `4. Game Rules` nodes, or toggle **Show all 84 hooks** to access every hook from `events.tsv`.
-- **2D Visual Node Canvas:** Drag and arrange color-coded nodes with smooth bezier wires, click any node to edit parameters inline, and export standard `wmlgraph 1` `.wmlgraph` files.
+- **2D Visual Node Canvas:** Drag and arrange color-coded nodes with smooth bezier wires, click any node to edit parameters inline or delete it, and **Import / Export** standard `wmlgraph 1` `.wmlgraph` files with native Windows file pickers.
 - **Safe Loader Management & Game Log:** Installs `XINPUT9_1_0.dll` + `graphs.dll` safely (never overwrites foreign DLLs or runs while `WARNO.exe` is open), includes 1-click **Remove Loader** to return to clean multiplayer, and lets you read `wml.log` right inside the app.
 - Projects without enabled runtime graphs are automatically badged **Multiplayer Safe (Standard Mod)**.
 
