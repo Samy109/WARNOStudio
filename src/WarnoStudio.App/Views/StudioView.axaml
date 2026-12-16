@@ -89,8 +89,8 @@
       </Border>
 
       <!-- Main Layer Canvas -->
-      <ScrollViewer Grid.Column="1" Padding="28">
-        <Panel>
+      <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+        <Panel Margin="24">
           <!-- LAYER 1: BASE & SOURCES -->
           <StackPanel Spacing="18" IsVisible="{Binding IsSourcesActive}">
             <Grid ColumnDefinitions="*,Auto">
@@ -242,19 +242,20 @@
 
           <!-- LAYER 2: UNITS & DATA (UNIFIED SIMPLE | ADVANCED) -->
           <StackPanel Spacing="18" IsVisible="{Binding IsDataActive}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,16,Auto">
+              <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="2. Units &amp; Data" FontSize="22" FontWeight="Bold" />
                 <TextBlock Text="Author custom balance rules or browse &amp; override real WARNO NDF files — both compile into this mod."
-                           Foreground="{StaticResource StudioTextMutedBrush}" />
+                           Foreground="{StaticResource StudioTextMutedBrush}"
+                           TextWrapping="Wrap" />
               </StackPanel>
 
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button Content="Import Profile" Command="{Binding ImportDataProfileCommand}" />
-                <Button Content="Export Profile" Command="{Binding ExportDataProfileCommand}" />
-                <Button Content="Simple Rules" Command="{Binding SetSimpleModeCommand}" />
-                <Button Content="Advanced NDF" Command="{Binding SetAdvancedModeCommand}" />
-              </StackPanel>
+              <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Import Profile" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding ImportDataProfileCommand}" />
+                <Button Content="Export Profile" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding ExportDataProfileCommand}" />
+                <Button Content="Simple Rules" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding SetSimpleModeCommand}" />
+                <Button Classes="primary" Content="Advanced NDF" FontSize="12" Padding="10,5" Margin="0,0,0,4" Command="{Binding SetAdvancedModeCommand}" />
+              </WrapPanel>
             </Grid>
 
             <!-- SIMPLE RULES MODE -->
@@ -680,13 +681,14 @@
 
           <!-- LAYER 3: MAPS & SCENARIOS -->
           <StackPanel Spacing="18" IsVisible="{Binding IsScenariosActive}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,16,Auto">
+              <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="3. Maps &amp; Scenarios" FontSize="22" FontWeight="Bold" />
                 <TextBlock Text="Scan installed WARNO skirmish maps, convert Conquest ↔ Destruction, tune lobby name, player slots, and zone scaling."
-                           Foreground="{StaticResource StudioTextMutedBrush}" />
+                           Foreground="{StaticResource StudioTextMutedBrush}"
+                           TextWrapping="Wrap" />
               </StackPanel>
-              <Button Grid.Column="1" Classes="primary" Content="Scan WARNO Maps" Command="{Binding ScanInstalledScenariosCommand}" VerticalAlignment="Center" />
+              <Button Grid.Column="2" Classes="primary" Content="Scan WARNO Maps" Command="{Binding ScanInstalledScenariosCommand}" VerticalAlignment="Center" />
             </Grid>
 
             <!-- Scenario Composer -->
@@ -832,7 +834,7 @@
                   <ItemsControl ItemsSource="{Binding RuntimeTemplates}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="6" />
+                        <WrapPanel Orientation="Horizontal" />
                       </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -840,6 +842,7 @@
                         <Button Content="{Binding Name}"
                                 FontSize="11"
                                 Padding="8,4"
+                                Margin="0,0,6,4"
                                 Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddStarterTemplateCommand}"
                                 CommandParameter="{Binding}" />
                       </DataTemplate>
@@ -948,11 +951,11 @@
                     </ListBox.ItemTemplate>
                   </ListBox>
 
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="2D Visual Node Canvas (Drag to Arrange, Click to Edit)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                      <Button Content="Import .wmlgraph" FontSize="11" Command="{Binding ImportSharedGraphsWmlCommand}" />
-                      <Button Content="Export .wmlgraph" FontSize="11" Command="{Binding ExportSelectedGraphWmlCommand}" />
+                  <Grid ColumnDefinitions="*,8,Auto">
+                    <TextBlock Grid.Column="0" Text="2D Visual Node Canvas (Drag / Click)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                      <Button Content="Import .wmlgraph" FontSize="11" Padding="8,4" Command="{Binding ImportSharedGraphsWmlCommand}" />
+                      <Button Content="Export .wmlgraph" FontSize="11" Padding="8,4" Command="{Binding ExportSelectedGraphWmlCommand}" />
                     </StackPanel>
                   </Grid>
 
@@ -964,13 +967,17 @@
                   </Border>
 
                   <!-- Inline Selected Node Parameter Editor -->
-                  <Grid ColumnDefinitions="1*,8,1.1*,8,Auto,8,Auto,8,Auto">
-                    <TextBox Grid.Column="0" Text="{Binding EditNodeParamKey}" Watermark="Parameter key (e.g. value)" />
-                    <TextBox Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="Parameter value (e.g. 40)" />
-                    <Button Grid.Column="4" Classes="primary" Content="Apply Param" Command="{Binding ApplySelectedNodeParamCommand}" />
-                    <Button Grid.Column="6" Content="Unwire" Command="{Binding DisconnectSelectedNodeWiresCommand}" />
-                    <Button Grid.Column="8" Content="Delete Node" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
-                  </Grid>
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="1*,8,1.2*">
+                      <TextBox Grid.Column="0" Text="{Binding EditNodeParamKey}" Watermark="Parameter key (e.g. value)" />
+                      <TextBox Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="Parameter value (e.g. 40)" />
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal">
+                      <Button Classes="primary" Content="Apply Param" FontSize="12" Padding="10,5" Margin="0,0,6,0" Command="{Binding ApplySelectedNodeParamCommand}" />
+                      <Button Content="Unwire" FontSize="12" Padding="10,5" Margin="0,0,6,0" Command="{Binding DisconnectSelectedNodeWiresCommand}" />
+                      <Button Content="Delete Node" FontSize="12" Padding="10,5" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
+                    </WrapPanel>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </Grid>
@@ -995,14 +1002,15 @@
 
           <!-- LAYER 5: REVIEW & BUILD -->
           <StackPanel Spacing="18" IsVisible="{Binding IsBuildActive}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
+            <Grid ColumnDefinitions="*,16,Auto">
+              <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="5. Review &amp; Build" FontSize="22" FontWeight="Bold" />
                 <TextBlock Text="Compile your project through WARNO's SDK (CreateNewMod / GenerateMod) and activate it for launch."
-                           Foreground="{StaticResource StudioTextMutedBrush}" />
+                           Foreground="{StaticResource StudioTextMutedBrush}"
+                           TextWrapping="Wrap" />
               </StackPanel>
 
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Button Content="Preview Changes"
                         IsEnabled="{Binding !IsPreviewBusy}"
                         Command="{Binding PreviewDataChangesCommand}" />
