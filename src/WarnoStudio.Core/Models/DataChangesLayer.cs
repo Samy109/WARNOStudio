@@ -8,6 +8,36 @@ public sealed class DataChangesLayer
 {
     public List<BalanceRule> SimpleRules { get; set; } = [];
     public List<NdfOverride> NdfOverrides { get; set; } = [];
+    public List<ManualObjectList> ManualLists { get; set; } = [];
+    public List<AdditiveOperation> AdditiveOperations { get; set; } = [];
+}
+
+public sealed class ManualObjectList
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "Custom Unit Group";
+    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public List<string> ObjectNames { get; set; } = [];
+}
+
+public enum AdditiveOperationKind
+{
+    CloneObjectFromTemplate,
+    AddPropertyToObject,
+    AppendListElement
+}
+
+public sealed class AdditiveOperation
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public AdditiveOperationKind Kind { get; set; } = AdditiveOperationKind.CloneObjectFromTemplate;
+    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public string TargetOrTemplateObject { get; set; } = string.Empty;
+    public string NewObjectName { get; set; } = string.Empty;
+    public string PropertyName { get; set; } = string.Empty;
+    public string ValueOrElement { get; set; } = string.Empty;
+    public string? GeneratedGuid { get; set; }
+    public bool Enabled { get; set; } = true;
 }
 
 public enum RuleOperation

@@ -32,10 +32,18 @@ public sealed class ModBuilderService
         var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var previews = new List<RuleEditPreview>();
 
+        foreach (var op in project.Data.AdditiveOperations.Where(a => a.Enabled))
+        {
+            var text = GetOrLoad(paths, texts, op.RelativeNdfPath);
+            var result = NdfPatcher.ApplyAdditive(text, op);
+            texts[op.RelativeNdfPath] = result.PatchedText;
+            previews.AddRange(result.Edits);
+        }
+
         foreach (var rule in project.Data.SimpleRules.Where(r => r.Enabled))
         {
             var text = GetOrLoad(paths, texts, rule.RelativeNdfPath);
-            var result = NdfPatcher.ApplyRule(text, rule);
+            var result = NdfPatcher.ApplyRule(text, rule, project.Data.ManualLists);
             texts[rule.RelativeNdfPath] = result.PatchedText;
             previews.AddRange(result.Edits);
         }
@@ -61,16 +69,17 @@ public sealed class ModBuilderService
         var activeSources = project.Sources.Entries.Where(e => e.Enabled).ToList();
         var activeRules = project.Data.SimpleRules.Where(r => r.Enabled).ToList();
         var activeOverrides = project.Data.NdfOverrides.Where(o => o.Enabled).ToList();
+        var activeAdditives = project.Data.AdditiveOperations.Where(a => a.Enabled).ToList();
         var activeScenarios = project.Scenarios.Entries.Where(s => s.Enabled).ToList();
         var activeGraphs = project.AiLogic.Enabled
             ? project.AiLogic.Graphs.Where(g => g.Enabled).ToList()
             : [];
 
         if (activeSources.Count == 0 && activeRules.Count == 0 && activeOverrides.Count == 0 &&
-            activeScenarios.Count == 0 && activeGraphs.Count == 0)
+            activeAdditives.Count == 0 && activeScenarios.Count == 0 && activeGraphs.Count == 0)
         {
             throw new InvalidOperationException(
-                "Add at least one Base Source mod, Balance Rule, NDF Override, Scenario, or Runtime Graph before building.");
+                "Add at least one Base Source mod, Balance Rule, NDF Override, Additive Op, Scenario, or Runtime Graph before building.");
         }
 
         if (activeScenarios.Count > 0)
@@ -90,7 +99,7 @@ public sealed class ModBuilderService
         }
 
         // If this project ONLY contains Runtime Mod Loader graphs or scenario descriptors, we're already done!
-        if (activeSources.Count == 0 && activeRules.Count == 0 && activeOverrides.Count == 0)
+        if (activeSources.Count == 0 && activeRules.Count == 0 && activeOverrides.Count == 0 && activeAdditives.Count == 0)
         {
             log($"Done! '{modFolderName}' is ready.");
             return;
@@ -152,10 +161,10 @@ public sealed class ModBuilderService
             ApplyEditableSourceMods(modSourceDir, activeSources, log, ct);
         }
 
-        if (activeRules.Count > 0 || activeOverrides.Count > 0)
+        if (activeAdditives.Count > 0 || activeRules.Count > 0 || activeOverrides.Count > 0)
         {
-            var totalEdits = ApplyAllDataChangesToMod(modSourceDir, activeRules, activeOverrides, log);
-            log($"Applied {totalEdits} data rule/override edit(s).");
+            var totalEdits = ApplyAllDataChangesToMod(modSourceDir, activeAdditives, activeRules, activeOverrides, project.Data.ManualLists, log);
+            log($"Applied {totalEdits} additive/rule/override edit(s).");
         }
 
         log("Running Eugen GenerateMod.py (this may take a few minutes)...");
@@ -455,8 +464,10 @@ public sealed class ModBuilderService
 
     private static int ApplyAllDataChangesToMod(
         string modSourceDir,
+        IReadOnlyList<AdditiveOperation> additives,
         IReadOnlyList<BalanceRule> rules,
         IReadOnlyList<NdfOverride> overrides,
+        IReadOnlyList<ManualObjectList> manualLists,
         Action<string> log)
     {
         var originalsDir = Path.Combine(modSourceDir, OriginalsFolder);
@@ -472,6 +483,22 @@ public sealed class ModBuilderService
             }
         }
 
+        foreach (var op in additives)
+        {
+            var target = Path.Combine(modSourceDir, op.RelativeNdfPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(target))
+            {
+                log($"  Skipping additive op '{op.Kind}': mod does not contain '{op.RelativeNdfPath}'.");
+                continue;
+            }
+
+            EnsureBackup(op.RelativeNdfPath, target);
+            var result = NdfPatcher.ApplyAdditive(File.ReadAllText(target), op);
+            File.WriteAllText(target, result.PatchedText);
+            totalEdits += result.Edits.Count;
+            log($"  Additive '{op.Kind}' ({op.NewObjectName}{op.PropertyName}): {result.Edits.Count} edit(s) in {Path.GetFileName(target)}");
+        }
+
         foreach (var rule in rules)
         {
             var target = Path.Combine(modSourceDir, rule.RelativeNdfPath.Replace('/', Path.DirectorySeparatorChar));
@@ -481,7 +508,7 @@ public sealed class ModBuilderService
             }
 
             EnsureBackup(rule.RelativeNdfPath, target);
-            var result = NdfPatcher.ApplyRule(File.ReadAllText(target), rule);
+            var result = NdfPatcher.ApplyRule(File.ReadAllText(target), rule, manualLists);
             File.WriteAllText(target, result.PatchedText);
             totalEdits += result.Edits.Count;
             log($"  Rule '{rule.Name}': {result.Edits.Count} edit(s) in {Path.GetFileName(target)}");

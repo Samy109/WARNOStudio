@@ -486,4 +486,97 @@ public sealed class CoreAndNdfTests
             if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void NdfPatcher_SupportsManualLists_AndAllAdditiveOperations()
+    {
+        const string ndf = """
+            export Descriptor_Unit_M1A1_US is TEntityDescriptor
+            (
+                DescriptorId = GUID:{11111111-1111-1111-1111-111111111111}
+                MaxPhysicalDamages = 10
+                TagSet = [ 'Tank', 'NATO' ]
+            )
+            export Descriptor_Unit_T80_SOV is TEntityDescriptor
+            (
+                DescriptorId = GUID:{22222222-2222-2222-2222-222222222222}
+                MaxPhysicalDamages = 10
+            )
+            """;
+
+        // 1. Manual List targeting only M1A1
+        var manualList = new ManualObjectList
+        {
+            Name = "NATO Heavies",
+            ObjectNames = ["Descriptor_Unit_M1A1_US"]
+        };
+        var listRule = new BalanceRule
+        {
+            Name = "Manual List HP +50%",
+            TargetFilter = "List:NATO Heavies",
+            PropertyPath = "MaxPhysicalDamages",
+            Operation = RuleOperation.PercentChange,
+            Value = 50
+        };
+        var listRes = NdfPatcher.ApplyRule(ndf, listRule, [manualList]);
+        Assert.Single(listRes.Edits);
+        Assert.Equal("Descriptor_Unit_M1A1_US", listRes.Edits[0].ObjectName);
+
+        // 2. Additive: AppendListElement
+        var appendRes = NdfPatcher.ApplyAdditive(listRes.PatchedText, new AdditiveOperation
+        {
+            Kind = AdditiveOperationKind.AppendListElement,
+            TargetOrTemplateObject = "Descriptor_Unit_M1A1_US",
+            PropertyName = "TagSet",
+            ValueOrElement = "'Elite'"
+        });
+        Assert.Contains("'Elite'", appendRes.PatchedText);
+
+        // 3. Additive: AddPropertyToObject
+        var addPropRes = NdfPatcher.ApplyAdditive(appendRes.PatchedText, new AdditiveOperation
+        {
+            Kind = AdditiveOperationKind.AddPropertyToObject,
+            TargetOrTemplateObject = "Descriptor_Unit_M1A1_US",
+            PropertyName = "CustomArmorFlag",
+            ValueOrElement = "True"
+        });
+        Assert.Contains("CustomArmorFlag = True", addPropRes.PatchedText);
+
+        // 4. Additive: CloneObjectFromTemplate with fresh GUID
+        var cloneGuid = Guid.NewGuid().ToString("D");
+        var cloneRes = NdfPatcher.ApplyAdditive(addPropRes.PatchedText, new AdditiveOperation
+        {
+            Kind = AdditiveOperationKind.CloneObjectFromTemplate,
+            TargetOrTemplateObject = "Descriptor_Unit_M1A1_US",
+            NewObjectName = "Descriptor_Unit_M1A2_SEP_US",
+            GeneratedGuid = cloneGuid
+        });
+        Assert.Contains("export Descriptor_Unit_M1A2_SEP_US is TEntityDescriptor", cloneRes.PatchedText);
+        Assert.Contains($"GUID:{{{cloneGuid}}}", cloneRes.PatchedText);
+    }
+
+    [Fact]
+    public void EntityCreator_MissileUnitWithOptionalFiles_GeneratesFullCrossFileBundle()
+    {
+        var bundle = EntityCreatorService.CreateCompleteUnit(new NewUnitBlueprint(
+            InternalName: "M901_ITV_Custom",
+            Coalition: "NATO",
+            CommandPoints: 95,
+            MaxHealth: 8,
+            MaxSpeedKmph: 65,
+            WeaponName: "TOW2",
+            WeaponRangeMeters: 2800,
+            Archetype: EntityArchetype.MissileUnit,
+            TemplateUnitName: "Descriptor_Unit_M901_ITV_US",
+            IncludeCadavreAndShowroom: true,
+            IncludeSoundAndEffects: true));
+
+        Assert.True(bundle.TouchedFiles.Count >= 9);
+        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("AmmunitionMissiles.ndf"));
+        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("MissileDescriptors.ndf"));
+        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("UniteCadavreDescriptor.ndf"));
+        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("ShowRoomUnits.ndf"));
+        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("SoundDescriptors.ndf"));
+        Assert.Equal(9, bundle.GeneratedAdditiveOperations.Count);
+    }
 }

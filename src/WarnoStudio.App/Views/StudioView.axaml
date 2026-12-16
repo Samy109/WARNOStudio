@@ -389,9 +389,10 @@
                     <TextBox Grid.Column="4" Text="{Binding NdfSearchQuery}" Watermark="Search objects..." />
                   </Grid>
 
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Grid ColumnDefinitions="*,Auto,8,Auto">
                     <TextBlock Text="{Binding NdfBrowserStatus}" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" VerticalAlignment="Center" />
-                    <Image Grid.Column="1"
+                    <Button Grid.Column="1" Content="+ Add Selected to Manual List" FontSize="11" Command="{Binding AddSelectedObjectToManualListCommand}" VerticalAlignment="Center" />
+                    <Image Grid.Column="3"
                            Source="{Binding SelectedUnitPortrait}"
                            MaxHeight="52"
                            MaxWidth="96"
@@ -481,21 +482,29 @@
                 </StackPanel>
               </Border>
 
-              <!-- Create Complete Unit + Cross-File Integrity Check -->
-              <Grid ColumnDefinitions="1.3*,16,1*">
+              <!-- Create Complete Entity (Multi-File) + Cross-File Integrity Check -->
+              <Grid ColumnDefinitions="1.4*,16,1*">
                 <Border Grid.Column="0" Classes="card">
                   <StackPanel Spacing="10">
-                    <TextBlock Text="Create Complete Unit (Linked GUIDs)" FontSize="15" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="1.4*,8,0.7*,8,0.7*,8,0.7*">
-                      <TextBox Grid.Column="0" Text="{Binding NewUnitName}" Watermark="Unit Name" />
-                      <TextBox Grid.Column="2" Text="{Binding NewUnitCostText}" Watermark="Cost" />
-                      <TextBox Grid.Column="4" Text="{Binding NewUnitHealthText}" Watermark="HP" />
-                      <TextBox Grid.Column="6" Text="{Binding NewUnitSpeedText}" Watermark="Kmph" />
+                    <TextBlock Text="Create Complete Entity (Multi-File Clones &amp; Linked GUIDs)" FontSize="15" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="1*,8,1.3*,8,1.2*">
+                      <ComboBox Grid.Column="0" ItemsSource="{Binding EntityArchetypes}" SelectedItem="{Binding SelectedEntityArchetype}" HorizontalAlignment="Stretch" />
+                      <TextBox Grid.Column="2" Text="{Binding NewUnitTemplateName}" Watermark="Template Object (e.g. Descriptor_Unit_M1A1_Abrams_US)" />
+                      <TextBox Grid.Column="4" Text="{Binding NewUnitName}" Watermark="New Entity Name" />
                     </Grid>
-                    <Grid ColumnDefinitions="1.2*,8,0.8*,8,Auto">
-                      <TextBox Grid.Column="0" Text="{Binding NewUnitWeaponName}" Watermark="Weapon Name" />
-                      <TextBox Grid.Column="2" Text="{Binding NewUnitWeaponRangeText}" Watermark="Range (m)" />
-                      <Button Grid.Column="4" Classes="primary" Content="+ Generate Unit Bundle" Command="{Binding CreateCompleteUnitCommand}" />
+                    <Grid ColumnDefinitions="0.8*,8,0.8*,8,0.8*,8,1.2*,8,0.9*">
+                      <TextBox Grid.Column="0" Text="{Binding NewUnitCostText}" Watermark="Cost" />
+                      <TextBox Grid.Column="2" Text="{Binding NewUnitHealthText}" Watermark="HP" />
+                      <TextBox Grid.Column="4" Text="{Binding NewUnitSpeedText}" Watermark="Kmph" />
+                      <TextBox Grid.Column="6" Text="{Binding NewUnitWeaponName}" Watermark="Weapon Name" />
+                      <TextBox Grid.Column="8" Text="{Binding NewUnitWeaponRangeText}" Watermark="Range (m)" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                      <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                        <CheckBox Content="+ Cadavre &amp; ShowRoom" IsChecked="{Binding IncludeCadavreAndShowroom}" />
+                        <CheckBox Content="+ Sound &amp; Effects" IsChecked="{Binding IncludeSoundAndEffects}" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="primary" Content="+ Generate Entity Bundle" Command="{Binding CreateCompleteUnitCommand}" />
                     </Grid>
                   </StackPanel>
                 </Border>
@@ -518,6 +527,83 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- Manual Lists & Additive Operations -->
+              <Grid ColumnDefinitions="1*,16,1.3*">
+                <Border Grid.Column="0" Classes="card">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="Manual Unit / Object Lists" FontSize="15" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="*,8,Auto">
+                      <TextBox Grid.Column="0" Text="{Binding NewManualListName}" Watermark="List Name (e.g. My Heavy Tanks)" />
+                      <Button Grid.Column="2" Classes="primary" Content="+ New List" Command="{Binding CreateManualListCommand}" />
+                    </Grid>
+                    <ListBox ItemsSource="{Binding ManualLists}"
+                             SelectedItem="{Binding SelectedManualList}"
+                             MaxHeight="140"
+                             Background="{StaticResource StudioSurfaceAltBrush}"
+                             CornerRadius="8">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:ManualObjectList">
+                          <Grid ColumnDefinitions="*,Auto,Auto" Margin="4,2">
+                            <StackPanel>
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
+                              <TextBlock FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}">
+                                <Run Text="{Binding ObjectNames.Count}" />
+                                <Run Text=" object(s)" />
+                              </TextBlock>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Use in Rule" FontSize="11" Margin="6,0"
+                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).UseManualListInSimpleRuleCommand}"
+                                    CommandParameter="{Binding}" />
+                            <Button Grid.Column="2" Content="Remove" FontSize="11"
+                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveManualListCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" Classes="card">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="Additive Operations (Clone / Add Property / Append List)" FontSize="15" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="1.1*,8,1*,8,1*,8,1*,8,Auto">
+                      <ComboBox Grid.Column="0" ItemsSource="{Binding AdditiveKinds}" SelectedItem="{Binding NewAdditiveKind}" HorizontalAlignment="Stretch" />
+                      <TextBox Grid.Column="2" Text="{Binding NewAdditiveTarget}" Watermark="Target / Template Obj" />
+                      <TextBox Grid.Column="4" Text="{Binding NewAdditiveNewNameOrProp}" Watermark="New Name / Property" />
+                      <TextBox Grid.Column="6" Text="{Binding NewAdditiveValue}" Watermark="Value / List Item" />
+                      <Button Grid.Column="8" Classes="primary" Content="+ Add Op" Command="{Binding AddAdditiveOperationCommand}" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="140">
+                      <ItemsControl ItemsSource="{Binding AdditiveOperations}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="models:AdditiveOperation">
+                            <Border Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
+                              <Grid ColumnDefinitions="Auto,*,Auto">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,8,0" />
+                                <TextBlock Grid.Column="1" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                  <Run Text="{Binding Kind}" Foreground="{StaticResource StudioAccentBrush}" FontWeight="SemiBold" />
+                                  <Run Text=" • " />
+                                  <Run Text="{Binding TargetOrTemplateObject}" />
+                                  <Run Text=" → " />
+                                  <Run Text="{Binding NewObjectName}" />
+                                  <Run Text="{Binding PropertyName}" />
+                                  <Run Text=" " />
+                                  <Run Text="{Binding ValueOrElement}" />
+                                </TextBlock>
+                                <Button Grid.Column="2" Content="Remove" FontSize="11"
+                                        Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveAdditiveOperationCommand}"
+                                        CommandParameter="{Binding}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
                   </StackPanel>
                 </Border>
               </Grid>

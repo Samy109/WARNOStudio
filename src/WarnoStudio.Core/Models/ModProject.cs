@@ -46,6 +46,7 @@ public sealed class ModProject
         Sources.Entries.Count +
         Data.SimpleRules.Count(r => r.Enabled) +
         Data.NdfOverrides.Count(o => o.Enabled) +
+        Data.AdditiveOperations.Count(a => a.Enabled) +
         Scenarios.Entries.Count(s => s.Enabled) +
         AiLogic.Graphs.Count(g => g.Enabled);
 }

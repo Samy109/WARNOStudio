@@ -12,6 +12,7 @@ public sealed class BuildPlanner
         var activeSources = project.Sources.Entries.Where(e => e.Enabled).ToList();
         var activeRules = project.Data.SimpleRules.Where(r => r.Enabled).ToList();
         var activeOverrides = project.Data.NdfOverrides.Where(o => o.Enabled).ToList();
+        var activeAdditives = project.Data.AdditiveOperations.Where(a => a.Enabled).ToList();
         var activeScenarios = project.Scenarios.Entries.Where(s => s.Enabled).ToList();
         var activeGraphs = project.AiLogic.Enabled
             ? project.AiLogic.Graphs.Where(g => g.Enabled).ToList()
@@ -36,11 +37,11 @@ public sealed class BuildPlanner
                 string.Join(" → ", activeSources.Select(s => s.ModName))));
         }
 
-        if (activeRules.Count > 0 || activeOverrides.Count > 0)
+        if (activeRules.Count > 0 || activeOverrides.Count > 0 || activeAdditives.Count > 0)
         {
             steps.Add(new BuildPlanStep(
                 "2. Units & Data",
-                $"Apply {activeRules.Count} balance rule(s) and {activeOverrides.Count} advanced NDF override(s)."));
+                $"Apply {activeAdditives.Count} additive op(s), {activeRules.Count} balance rule(s), and {activeOverrides.Count} advanced NDF override(s)."));
         }
 
         if (activeScenarios.Count > 0)

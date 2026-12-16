@@ -51,6 +51,8 @@ public sealed partial class StudioViewModel : ObservableObject
     public IReadOnlyList<BalanceRule> RulePresets => WarnoRulePresets.BuiltInPresets;
     public IReadOnlyList<RuleOperation> RuleOperations { get; } = Enum.GetValues<RuleOperation>();
     public IReadOnlyList<SkirmishGameMode> SkirmishModes { get; } = Enum.GetValues<SkirmishGameMode>();
+    public IReadOnlyList<EntityArchetype> EntityArchetypes { get; } = Enum.GetValues<EntityArchetype>();
+    public IReadOnlyList<AdditiveOperationKind> AdditiveKinds { get; } = Enum.GetValues<AdditiveOperationKind>();
     public IReadOnlyList<LogicGraph> RuntimeTemplates { get; } = RuntimeNodeCatalog.CreateStarterTemplates();
 
     [ObservableProperty]
@@ -147,7 +149,19 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private WriteableBitmap? _selectedUnitPortrait;
 
-    // Create Complete Unit fields + Integrity Check
+    // Create Complete Entity (multi-file archetype + options)
+    [ObservableProperty]
+    private EntityArchetype _selectedEntityArchetype = EntityArchetype.CompleteUnit;
+
+    [ObservableProperty]
+    private string _newUnitTemplateName = "Descriptor_Unit_M1A1_Abrams_US";
+
+    [ObservableProperty]
+    private bool _includeCadavreAndShowroom = true;
+
+    [ObservableProperty]
+    private bool _includeSoundAndEffects;
+
     [ObservableProperty]
     private string _newUnitName = "M1A2_Custom_US";
 
@@ -166,6 +180,27 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private string _newUnitWeaponRangeText = "2275";
 
+    // Manual Unit Lists + Additive Operations
+    [ObservableProperty]
+    private string _newManualListName = "My Heavy Tanks";
+
+    [ObservableProperty]
+    private ManualObjectList? _selectedManualList;
+
+    [ObservableProperty]
+    private AdditiveOperationKind _newAdditiveKind = AdditiveOperationKind.AppendListElement;
+
+    [ObservableProperty]
+    private string _newAdditiveTarget = string.Empty;
+
+    [ObservableProperty]
+    private string _newAdditiveNewNameOrProp = "TagSet";
+
+    [ObservableProperty]
+    private string _newAdditiveValue = "'HeavyTank'";
+
+    public ObservableCollection<ManualObjectList> ManualLists { get; } = [];
+    public ObservableCollection<AdditiveOperation> AdditiveOperations { get; } = [];
     public ObservableCollection<IntegrityIssue> IntegrityIssues { get; } = [];
 
     // Layer 3: Scenarios & Per-Zone Tuning
@@ -273,8 +308,12 @@ public sealed partial class StudioViewModel : ObservableObject
         foreach (var entry in project.Sources.Entries) SourceEntries.Add(entry);
         foreach (var rule in project.Data.SimpleRules) SimpleRules.Add(rule);
         foreach (var ov in project.Data.NdfOverrides) NdfOverrides.Add(ov);
+        foreach (var ml in project.Data.ManualLists) ManualLists.Add(ml);
+        foreach (var add in project.Data.AdditiveOperations) AdditiveOperations.Add(add);
         foreach (var sc in project.Scenarios.Entries) Scenarios.Add(sc);
         foreach (var g in project.AiLogic.Graphs) AiGraphs.Add(g);
+
+        _selectedManualList = ManualLists.FirstOrDefault();
 
         _selectedRuntimeGraph = AiGraphs.FirstOrDefault();
         RefreshSelectedGraphNodes();
@@ -576,9 +615,18 @@ public sealed partial class StudioViewModel : ObservableObject
             int.TryParse(NewUnitHealthText, out var h) ? h : 10,
             int.TryParse(NewUnitSpeedText, out var s) ? s : 70,
             NewUnitWeaponName,
-            int.TryParse(NewUnitWeaponRangeText, out var r) ? r : 2275);
+            int.TryParse(NewUnitWeaponRangeText, out var r) ? r : 2275,
+            SelectedEntityArchetype,
+            string.IsNullOrWhiteSpace(NewUnitTemplateName) ? "Descriptor_Unit_M1A1_Abrams_US" : NewUnitTemplateName.Trim(),
+            IncludeCadavreAndShowroom,
+            IncludeSoundAndEffects);
 
         var bundle = EntityCreatorService.CreateCompleteUnit(blueprint);
+        foreach (var op in bundle.GeneratedAdditiveOperations)
+        {
+            Project.Data.AdditiveOperations.Add(op);
+            AdditiveOperations.Add(op);
+        }
         foreach (var ov in bundle.GeneratedOverrides)
         {
             Project.Data.NdfOverrides.Add(ov);
@@ -586,7 +634,102 @@ public sealed partial class StudioViewModel : ObservableObject
         }
 
         RefreshPlan();
-        StatusMessage = $"Created linked unit '{bundle.UnitDescriptorName}' (+ Weapon & Ammo, 3 fresh GUIDs).";
+        StatusMessage = $"Created {SelectedEntityArchetype} '{bundle.UnitDescriptorName}' across {bundle.TouchedFiles.Count} NDF file(s) ({bundle.GeneratedAdditiveOperations.Count} clones + {bundle.GeneratedOverrides.Count} overrides).";
+    }
+
+    [RelayCommand]
+    private void CreateManualList()
+    {
+        var name = string.IsNullOrWhiteSpace(NewManualListName) ? $"Manual List {ManualLists.Count + 1}" : NewManualListName.Trim();
+        var list = new ManualObjectList
+        {
+            Name = name,
+            RelativeNdfPath = SelectedNdfFile.Trim()
+        };
+        Project.Data.ManualLists.Add(list);
+        ManualLists.Add(list);
+        SelectedManualList = list;
+        StatusMessage = $"Created Manual List '{list.Name}'. Select any NDF object and click '+ Add to Manual List'.";
+    }
+
+    [RelayCommand]
+    private void AddSelectedObjectToManualList()
+    {
+        if (SelectedNdfObject is null)
+        {
+            StatusMessage = "Select an NDF object in the browser first.";
+            return;
+        }
+        if (SelectedManualList is null)
+        {
+            CreateManualList();
+        }
+
+        var list = SelectedManualList!;
+        if (!list.ObjectNames.Contains(SelectedNdfObject.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            list.ObjectNames.Add(SelectedNdfObject.Name);
+            StatusMessage = $"Added '{SelectedNdfObject.Name}' to Manual List '{list.Name}' ({list.ObjectNames.Count} total). Use filter 'List:{list.Name}' in Simple Rules.";
+        }
+    }
+
+    [RelayCommand]
+    private void UseManualListInSimpleRule(ManualObjectList? list)
+    {
+        if (list is null) return;
+        NewRuleFilter = $"List:{list.Name}";
+        NewRuleNdfPath = list.RelativeNdfPath;
+        IsAdvancedNdfMode = false;
+        StatusMessage = $"Set Simple Rule Target Filter to 'List:{list.Name}' ({list.ObjectNames.Count} hand-picked objects).";
+    }
+
+    [RelayCommand]
+    private void RemoveManualList(ManualObjectList? list)
+    {
+        if (list is null) return;
+        Project.Data.ManualLists.Remove(list);
+        ManualLists.Remove(list);
+        if (SelectedManualList == list) SelectedManualList = ManualLists.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private void AddAdditiveOperation()
+    {
+        var target = string.IsNullOrWhiteSpace(NewAdditiveTarget)
+            ? SelectedNdfObject?.Name ?? string.Empty
+            : NewAdditiveTarget.Trim();
+
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            StatusMessage = "Select or enter a target/template object name first.";
+            return;
+        }
+
+        var op = new AdditiveOperation
+        {
+            Kind = NewAdditiveKind,
+            RelativeNdfPath = SelectedNdfFile.Trim(),
+            TargetOrTemplateObject = target,
+            NewObjectName = NewAdditiveKind == AdditiveOperationKind.CloneObjectFromTemplate ? NewAdditiveNewNameOrProp.Trim() : string.Empty,
+            PropertyName = NewAdditiveKind != AdditiveOperationKind.CloneObjectFromTemplate ? NewAdditiveNewNameOrProp.Trim() : string.Empty,
+            ValueOrElement = NewAdditiveValue.Trim(),
+            GeneratedGuid = NewAdditiveKind == AdditiveOperationKind.CloneObjectFromTemplate ? Guid.NewGuid().ToString("D") : null,
+            Enabled = true
+        };
+
+        Project.Data.AdditiveOperations.Add(op);
+        AdditiveOperations.Add(op);
+        RefreshPlan();
+        StatusMessage = $"Added additive operation ({op.Kind}) targeting '{target}'.";
+    }
+
+    [RelayCommand]
+    private void RemoveAdditiveOperation(AdditiveOperation? op)
+    {
+        if (op is null) return;
+        Project.Data.AdditiveOperations.Remove(op);
+        AdditiveOperations.Remove(op);
+        RefreshPlan();
     }
 
     [RelayCommand]
