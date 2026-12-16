@@ -34,132 +34,118 @@ public sealed record CreatedUnitBundle(
     IReadOnlyList<NdfOverride> GeneratedOverrides,
     IReadOnlyList<string> TouchedFiles);
 
-/// <summary>
-/// Full cross-file WARNO entity creator modeled on WARNO's NDF dependency graph:
-/// supports Units (UniteDescriptor -> WeaponDescriptor -> Ammunition + Cadavre + ShowRoom + Sound/Effects),
-/// Missile Units (+ AmmunitionMissiles + MissileDescriptors), Buildings (+ BuildingCadavre), and Weapons/Effects.
-/// Generates real AdditiveOperations (template clones with fresh GUIDs) plus property overrides.
-/// </summary>
+/// <summary>Generate a linked clone chain from the current SDK. Other modules and presentation
+/// resources retain their template references unless explicitly cloned.</summary>
 public static class EntityCreatorService
 {
-    public static CreatedUnitBundle CreateCompleteUnit(NewUnitBlueprint spec)
+    private const string Gfx="GameData/Generated/Gameplay/Gfx/";
+    private const string Abrams="Descriptor_Unit_M1A1_Abrams_US";
+    private const string MissileCarrier="Descriptor_Unit_M901_TOW_US";
+    public static CreatedUnitBundle CreateCompleteUnit(NewUnitBlueprint spec,Func<string,string>? read=null)
     {
-        var safe = new string(spec.InternalName.Trim().Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
-        if (string.IsNullOrWhiteSpace(safe)) safe = "Custom_Entity";
-
-        var weaponStem = new string(spec.WeaponName.Where(char.IsLetterOrDigit).ToArray());
-        if (string.IsNullOrWhiteSpace(weaponStem)) weaponStem = "Primary";
-
-        var unitName = spec.Archetype == EntityArchetype.Building
-            ? $"Descriptor_Building_{safe}"
-            : $"Descriptor_Unit_{safe}";
-        var weaponName = $"WeaponDescriptor_{safe}";
-        var ammoName = $"Ammo_{safe}_{weaponStem}";
-
-        var unitGuid = Guid.NewGuid();
-        var weaponGuid = Guid.NewGuid();
-        var ammoGuid = Guid.NewGuid();
-
-        var ops = new List<AdditiveOperation>();
-        var overrides = new List<NdfOverride>();
-
-        void AddClone(string ndfPath, string templateObj, string newObj, Guid guid)
+        if(string.IsNullOrWhiteSpace(spec.InternalName) || string.IsNullOrWhiteSpace(spec.TemplateUnitName) ||
+            spec.CommandPoints<0 || spec.MaxHealth<=0 || spec.MaxSpeedKmph<0 || spec.WeaponRangeMeters<0 ||
+            spec.Coalition is not ("NATO" or "PACT" or "Inherit"))
+            throw new ArgumentException("Check name, template, coalition and unit statistics.");
+        var safe=new string(spec.InternalName.Trim().Select(c=>char.IsLetterOrDigit(c)?c:'_').ToArray()).Trim('_');
+        if(safe.Length==0) throw new ArgumentException("Enter an entity name containing letters or digits.");
+        var building=spec.Archetype==EntityArchetype.Building;
+        var missile=spec.Archetype==EntityArchetype.MissileUnit;
+        var template=spec.TemplateUnitName.Trim();
+        if(template==Abrams && building) template="Descriptor_Unit_FOB_BEL";
+        if(missile && (template==Abrams || template=="Descriptor_Unit_M901_ITV_US")) template=MissileCarrier;
+        var unitName="Descriptor_Unit_"+safe;
+        var weaponName="WeaponDescriptor_"+safe;
+        var stem=new string(spec.WeaponName.Where(char.IsLetterOrDigit).ToArray());
+        if(!building && stem.Length==0) throw new ArgumentException("Enter a weapon name.");
+        var ammoName=$"Ammo_{safe}_{stem}";
+        var unitGuid=Guid.NewGuid();
+        var weaponGuid=Guid.NewGuid();
+        var ammoGuid=Guid.NewGuid();
+        var ops=new List<AdditiveOperation>();
+        var overrides=new List<NdfOverride>();
+        var files=new Dictionary<string,string>();
+        string Source(string path)
         {
-            ops.Add(new AdditiveOperation
-            {
-                Kind = AdditiveOperationKind.CloneObjectFromTemplate,
-                RelativeNdfPath = ndfPath,
-                TargetOrTemplateObject = templateObj,
-                NewObjectName = newObj,
-                GeneratedGuid = guid.ToString("D"),
-                Enabled = true
-            });
+            if(!files.TryGetValue(path,out var source)) files[path]=source=read!(path);
+            return source;
         }
-
-        if (spec.Archetype == EntityArchetype.Building)
+        string Body(string path,string name)
         {
-            const string bldgPath = "GameData/Generated/Gameplay/Gfx/BuildingDescriptors.ndf";
-            const string cadavrePath = "GameData/Generated/Gameplay/Gfx/BuildingCadavreDescriptors.ndf";
-
-            AddClone(bldgPath, spec.TemplateUnitName, unitName, unitGuid);
-            overrides.Add(new NdfOverride { RelativeNdfPath = bldgPath, ObjectName = unitName, PropertyPath = "MaxPhysicalDamages", NewValue = spec.MaxHealth.ToString() });
-
-            if (spec.IncludeCadavreAndShowroom)
-            {
-                AddClone(cadavrePath, spec.TemplateUnitName + "_Cadavre", unitName + "_Cadavre", Guid.NewGuid());
-            }
+            var text=Source(path);
+            var header=System.Text.RegularExpressions.Regex.Match(text,@"(?m)^[ \t]*(?:export\s+|private\s+)?"+
+                System.Text.RegularExpressions.Regex.Escape(name)+@"\s+is\s+");
+            if(!header.Success) throw new InvalidDataException($"Template {name} missing from {path}.");
+            var end=text.IndexOf("\n)",header.Index,StringComparison.Ordinal);
+            if(end<0) throw new InvalidDataException($"Incomplete template {name}.");
+            return text[header.Index..(end+2)];
         }
-        else if (spec.Archetype == EntityArchetype.WeaponAndEffect)
+        AdditiveOperation Clone(string path,string from,string name,Guid guid)
         {
-            const string weaponPath = "GameData/Generated/Gameplay/Gfx/WeaponDescriptor.ndf";
-            const string ammoPath = "GameData/Generated/Gameplay/Gfx/Ammunition.ndf";
-            const string effectPath = "GameData/Generated/Gameplay/Gfx/EffetsSurUnite.ndf";
-            const string firePath = "GameData/Generated/Gameplay/Gfx/FireDescriptor.ndf";
-
-            AddClone(weaponPath, "WeaponDescriptor_" + StripUnitPrefix(spec.TemplateUnitName), weaponName, weaponGuid);
-            AddClone(ammoPath, "Ammo_" + weaponStem, ammoName, ammoGuid);
-            overrides.Add(new NdfOverride { RelativeNdfPath = ammoPath, ObjectName = ammoName, PropertyPath = "PorteeMaximale", NewValue = $"{spec.WeaponRangeMeters} * Metre" });
-
-            if (spec.IncludeSoundAndEffects)
+            if(read!=null)
             {
-                AddClone(effectPath, "Effet_Default", $"Effet_{safe}", Guid.NewGuid());
-                AddClone(firePath, "Fire_Default", $"Fire_{safe}", Guid.NewGuid());
+                Body(path,from);
+                if(System.Text.RegularExpressions.Regex.IsMatch(Source(path),@"(?m)^(?:export\s+|private\s+)?"+
+                    System.Text.RegularExpressions.Regex.Escape(name)+@"\s+is\s+"))
+                    throw new InvalidDataException($"{name} already exists.");
             }
+            var op=new AdditiveOperation {RelativeNdfPath=path,TargetOrTemplateObject=from,NewObjectName=name,GeneratedGuid=guid.ToString("D")};
+            ops.Add(op);
+            return op;
         }
-        else
+        void Set(AdditiveOperation target,string field,object value) => overrides.Add(new(){
+            RelativeNdfPath=target.RelativeNdfPath,ObjectName=target.NewObjectName,PropertyPath=field,
+            NewValue=Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture)!});
+        AdditiveOperation? unit=null;
+        if(spec.Archetype!=EntityArchetype.WeaponAndEffect)
         {
-            // CompleteUnit or MissileUnit — full WARNO cross-file chain
-            const string unitPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
-            const string weaponPath = "GameData/Generated/Gameplay/Gfx/WeaponDescriptor.ndf";
-            const string ammoPath = "GameData/Generated/Gameplay/Gfx/Ammunition.ndf";
-
-            var templateStem = StripUnitPrefix(spec.TemplateUnitName);
-            AddClone(unitPath, spec.TemplateUnitName, unitName, unitGuid);
-            AddClone(weaponPath, $"WeaponDescriptor_{templateStem}", weaponName, weaponGuid);
-            AddClone(ammoPath, $"Ammo_{weaponStem}", ammoName, ammoGuid);
-
-            overrides.Add(new NdfOverride { RelativeNdfPath = unitPath, ObjectName = unitName, PropertyPath = "DescriptorId", NewValue = $"GUID:{{{unitGuid:D}}}" });
-            overrides.Add(new NdfOverride { RelativeNdfPath = unitPath, ObjectName = unitName, PropertyPath = "Resource_CommandPoints", NewValue = spec.CommandPoints.ToString() });
-            overrides.Add(new NdfOverride { RelativeNdfPath = unitPath, ObjectName = unitName, PropertyPath = "MaxPhysicalDamages", NewValue = spec.MaxHealth.ToString() });
-            overrides.Add(new NdfOverride { RelativeNdfPath = unitPath, ObjectName = unitName, PropertyPath = "MaxSpeedInKmph", NewValue = $"{spec.MaxSpeedKmph} * KilometrePerHour" });
-            overrides.Add(new NdfOverride { RelativeNdfPath = weaponPath, ObjectName = weaponName, PropertyPath = "DescriptorId", NewValue = $"GUID:{{{weaponGuid:D}}}" });
-            overrides.Add(new NdfOverride { RelativeNdfPath = ammoPath, ObjectName = ammoName, PropertyPath = "DescriptorId", NewValue = $"GUID:{{{ammoGuid:D}}}" });
-            overrides.Add(new NdfOverride { RelativeNdfPath = ammoPath, ObjectName = ammoName, PropertyPath = "PorteeMaximale", NewValue = $"{spec.WeaponRangeMeters} * Metre" });
-
-            if (spec.Archetype == EntityArchetype.MissileUnit)
+            unit=Clone(building?Gfx+"BuildingDescriptors.ndf":WarnoRulePresets.Units,template,unitName,unitGuid);
+            Set(unit,"DescriptorId",$"GUID:{{{unitGuid:D}}}");
+            Set(unit,"Resource_CommandPoints",spec.CommandPoints);
+            Set(unit,"MaxPhysicalDamages",spec.MaxHealth);
+            if(spec.Coalition!="Inherit") Set(unit,"Coalition","TWargameCoalition/"+spec.Coalition);
+            if(!building) Set(unit,"MaxSpeedInKmph",spec.MaxSpeedKmph);
+        }
+        if(!building)
+        {
+            var weaponTemplate=template.Replace("Descriptor_Unit_","WeaponDescriptor_",StringComparison.Ordinal);
+            if(read!=null && unit!=null)
             {
-                const string missileAmmoPath = "GameData/Generated/Gameplay/Gfx/AmmunitionMissiles.ndf";
-                const string missileDescPath = "GameData/Generated/Gameplay/Gfx/MissileDescriptors.ndf";
-                AddClone(missileAmmoPath, $"Ammo_Missile_{weaponStem}", $"Ammo_Missile_{safe}", Guid.NewGuid());
-                AddClone(missileDescPath, $"Descriptor_Missile_{templateStem}", $"Descriptor_Missile_{safe}", Guid.NewGuid());
+                var link=System.Text.RegularExpressions.Regex.Match(Body(unit.RelativeNdfPath,template),@"/(WeaponDescriptor_\w+)\b");
+                if(!link.Success) throw new InvalidDataException("Selected unit has no weapon descriptor.");
+                weaponTemplate=link.Groups[1].Value;
             }
-
-            if (spec.IncludeCadavreAndShowroom)
+            var weapon=Clone(Gfx+"WeaponDescriptor.ndf",weaponTemplate,weaponName,weaponGuid);
+            if(unit!=null) unit.ReferenceReplacements.Add(weaponTemplate,weaponName);
+            var ammoPath=Gfx+(missile?"AmmunitionMissiles.ndf":"Ammunition.ndf");
+            var ammoTemplate=missile?"Ammo_ATGM_BGM71C_ITOW_x2":"Ammo_Canon_AP_120_mm_L52_M68";
+            if(read!=null)
             {
-                AddClone("GameData/Generated/Gameplay/Gfx/UniteCadavreDescriptor.ndf", $"Descriptor_Unit_{templateStem}_Cadavre", $"{unitName}_Cadavre", Guid.NewGuid());
-                AddClone("GameData/Generated/Gameplay/Gfx/ShowRoomUnits.ndf", $"ShowRoom_{templateStem}", $"ShowRoom_{safe}", Guid.NewGuid());
+                var ammoFile=Source(ammoPath);
+                var candidates=System.Text.RegularExpressions.Regex.Matches(Body(weapon.RelativeNdfPath,weaponTemplate),
+                    @"\bAmmunition\s*=\s*[\w~$/]+/(Ammo_\w+)").Select(m=>m.Groups[1].Value)
+                    .Where(n=>ammoFile.Contains(n+" is ",StringComparison.Ordinal)).ToList();
+                ammoTemplate=candidates.FirstOrDefault(n=>n.Contains(spec.WeaponName,StringComparison.OrdinalIgnoreCase))??
+                    candidates.FirstOrDefault()??throw new InvalidDataException($"No compatible ammunition in {weaponTemplate}.");
             }
-
-            if (spec.IncludeSoundAndEffects)
+            weapon.ReferenceReplacements.Add(ammoTemplate,ammoName);
+            var ammo=Clone(ammoPath,ammoTemplate,ammoName,ammoGuid);
+            Set(ammo,"DescriptorId",$"GUID:{{{ammoGuid:D}}}");
+            Set(ammo,"MaximumRangeGRU",spec.WeaponRangeMeters);
+            if(missile)
             {
-                AddClone("GameData/Generated/Gameplay/Gfx/SoundDescriptors.ndf", $"Sound_{weaponStem}", $"Sound_{safe}", Guid.NewGuid());
-                AddClone("GameData/Generated/Gameplay/Gfx/EffetsSurUnite.ndf", "Effet_Default", $"Effet_{safe}", Guid.NewGuid());
+                var descriptor=ammoTemplate.Replace("Ammo_","Descriptor_Missile_");
+                if(read!=null)
+                {
+                    var link=System.Text.RegularExpressions.Regex.Match(Body(ammoPath,ammoTemplate),@"MissileDescriptor\s*=\s*~/(Descriptor_Missile_\w+)");
+                    if(!link.Success) throw new InvalidDataException("Missing missile descriptor reference.");
+                    descriptor=link.Groups[1].Value;
+                }
+                var clone=Clone(Gfx+"MissileDescriptors.ndf",descriptor,"Descriptor_Missile_"+safe,Guid.NewGuid());
+                ammo.ReferenceReplacements.Add(descriptor,clone.NewObjectName);
             }
         }
-
-        var touchedFiles = ops.Select(o => o.RelativeNdfPath)
-            .Concat(overrides.Select(o => o.RelativeNdfPath))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        return new CreatedUnitBundle(unitName, weaponName, ammoName, unitGuid, weaponGuid, ammoGuid, ops, overrides, touchedFiles);
-    }
-
-    private static string StripUnitPrefix(string name)
-    {
-        var clean = name.Trim();
-        return clean.StartsWith("Descriptor_Unit_", StringComparison.OrdinalIgnoreCase)
-            ? clean["Descriptor_Unit_".Length..]
-            : clean;
+        return new(unitName,weaponName,ammoName,unitGuid,weaponGuid,ammoGuid,ops,overrides,
+            ops.Select(o=>o.RelativeNdfPath).Distinct().ToList());
     }
 }

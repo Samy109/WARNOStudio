@@ -5,427 +5,209 @@ using WarnoStudio.Core.Models;
 
 namespace WarnoStudio.Ndf;
 
-public sealed record NdfPatchResult(
-    string PatchedText,
-    IReadOnlyList<RuleEditPreview> Edits);
+public sealed record NdfPatchResult(string PatchedText,IReadOnlyList<RuleEditPreview> Edits);
 
-/// <summary>
-/// Format-preserving, line-based patcher that applies BalanceRules and NdfOverrides directly
-/// to real WARNO NDF source text without disturbing surrounding formatting or comments.
-/// </summary>
 public static partial class NdfPatcher
 {
-    [GeneratedRegex(@"^\s*(?:(?:export|private)\s+)?([A-Za-z0-9_]+)\s+is\s+([A-Za-z0-9_]+)", RegexOptions.Compiled)]
-    private static partial Regex TopLevelObjectHeaderRegex();
-
-    [GeneratedRegex(@"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.+?)(\s*(?://.*)?)$", RegexOptions.Compiled)]
-    private static partial Regex PropertyAssignmentRegex();
-
-    [GeneratedRegex(@"^(-?\d+(?:\.\d+)?)(.*)$", RegexOptions.Compiled)]
-    private static partial Regex LeadingNumberRegex();
-
-    public static NdfPatchResult ApplyRule(
-        string ndfText,
-        BalanceRule rule,
-        IReadOnlyList<ManualObjectList>? manualLists = null)
+    private const StringComparison Ignore=StringComparison.OrdinalIgnoreCase;
+    public static IEnumerable<(string Path,NdfValue Value)> Fields(NdfObject obj,string prefix="")
     {
-        if (!rule.Enabled || string.IsNullOrWhiteSpace(rule.PropertyPath))
+        foreach(var p in obj.Properties)
         {
-            return new NdfPatchResult(ndfText, []);
-        }
-
-        // Support dotted paths like ModulesDescriptors[*].MaxSpeed -> leaf property name "MaxSpeed"
-        var targetProp = rule.PropertyPath.Split('.').Last().Trim();
-        var filter = rule.TargetFilter.Trim();
-        HashSet<string>? explicitObjectNames = null;
-
-        if (filter.StartsWith("List:", StringComparison.OrdinalIgnoreCase) && manualLists is not null)
-        {
-            var listName = filter[5..].Trim();
-            var matchList = manualLists.FirstOrDefault(l => l.Name.Equals(listName, StringComparison.OrdinalIgnoreCase));
-            explicitObjectNames = matchList is null
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : new HashSet<string>(matchList.ObjectNames, StringComparer.OrdinalIgnoreCase);
-        }
-        else if (filter.StartsWith("Tag:", StringComparison.OrdinalIgnoreCase))
-        {
-            filter = filter[4..].Trim();
-        }
-
-        var lines = SplitLines(ndfText, out var newline);
-        var edits = new List<RuleEditPreview>();
-
-        var blocks = FindTopLevelBlocks(lines);
-        foreach (var block in blocks)
-        {
-            if (explicitObjectNames is not null)
+            var path=prefix+p.Name;
+            yield return (path,p.Value);
+            if(p.Value is NdfObjectValue child)
+                foreach(var field in Fields(child.Object,path+".")) yield return field;
+            if(p.Value is not NdfListValue list) continue;
+            for(int i=0;i<list.Items.Count;i++)
             {
-                if (!explicitObjectNames.Contains(block.ObjectName)) continue;
-            }
-            else if (!MatchesFilter(lines, block, filter))
-            {
-                continue;
-            }
-
-            for (var i = block.StartLine; i <= block.EndLine; i++)
-            {
-                var match = PropertyAssignmentRegex().Match(lines[i]);
-                if (!match.Success) continue;
-
-                var propName = match.Groups[2].Value;
-                if (!propName.Equals(targetProp, StringComparison.OrdinalIgnoreCase))
+                var item=list.Items[i];
+                var indexed=$"{path}[{i}]";
+                if(item is NdfObjectValue module)
                 {
-                    continue;
+                    foreach(var field in Fields(module.Object,indexed+".")) yield return field;
                 }
-
-                var rawValue = match.Groups[4].Value.Trim();
-                var trailingComma = rawValue.EndsWith(',');
-                var cleanValue = trailingComma ? rawValue[..^1].TrimEnd() : rawValue;
-
-                if (!TryComputeNumericUpdate(cleanValue, rule.Operation, rule.Value, out var updatedValue))
+                else if(list.IsMap && item is NdfTupleValue { Elements.Count:2 } tuple)
                 {
-                    continue;
+                    var key=tuple.Elements[0].ToCompactString().Split('/').Last().Trim('\'','"');
+                    yield return ($"{path}.{key}",tuple.Elements[1]);
                 }
-
-                if (string.Equals(cleanValue, updatedValue, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var suffixComma = trailingComma ? "," : string.Empty;
-                lines[i] = $"{match.Groups[1].Value}{propName}{match.Groups[3].Value}{updatedValue}{suffixComma}{match.Groups[5].Value}";
-                edits.Add(new RuleEditPreview(
-                    rule.Name,
-                    rule.RelativeNdfPath,
-                    block.ObjectName,
-                    propName,
-                    cleanValue,
-                    updatedValue,
-                    i + 1));
+                else yield return (indexed,item);
             }
         }
-
-        return new NdfPatchResult(string.Join(newline, lines), edits);
     }
 
-    public static NdfPatchResult ApplyOverride(string ndfText, NdfOverride ov)
+    private static bool Matches(NdfObject obj,string filter)
     {
-        if (!ov.Enabled ||
-            string.IsNullOrWhiteSpace(ov.ObjectName) ||
-            string.IsNullOrWhiteSpace(ov.PropertyPath) ||
-            string.IsNullOrWhiteSpace(ov.NewValue))
+        if(filter.Length==0 || filter.Equals("All",Ignore) || filter.Equals("All Units",Ignore)) return true;
+        var parts=filter.Split(':',2);
+        var mode=parts.Length==1 ? "" : parts[0].Trim().ToLowerInvariant();
+        var term=parts[^1].Trim();
+        if(term.Length==0 || (parts.Length>1 && mode=="")) return false;
+        if(mode=="name") return obj.Name.Contains(term,Ignore);
+        if(mode is not ("" or "tag" or "factory")) return false;
+        var category=term.ToLowerInvariant() switch { "tank"=>"Tanks","reco" or "recon"=>"Recons",_=>term };
+        bool hasFactory=false,tag=false;
+        foreach(var (path,v) in Fields(obj))
         {
-            return new NdfPatchResult(ndfText, []);
-        }
-
-        var targetProp = ov.PropertyPath.Split('.').Last().Trim();
-        var lines = SplitLines(ndfText, out var newline);
-        var edits = new List<RuleEditPreview>();
-
-        var blocks = FindTopLevelBlocks(lines);
-        foreach (var block in blocks)
-        {
-            if (!block.ObjectName.Equals(ov.ObjectName.Trim(), StringComparison.OrdinalIgnoreCase))
+            var key=path.Split('.').Last();
+            if(key.Equals("FactoryType",Ignore))
             {
-                continue;
+                hasFactory=true;
+                if((mode=="factory" || mode=="" && !category.Equals(term,Ignore)) &&
+                    v.ToCompactString().Equals("Factory/"+category,Ignore)) return true;
             }
-
-            for (var i = block.StartLine; i <= block.EndLine; i++)
-            {
-                var match = PropertyAssignmentRegex().Match(lines[i]);
-                if (!match.Success) continue;
-
-                var propName = match.Groups[2].Value;
-                if (!propName.Equals(targetProp, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var rawValue = match.Groups[4].Value.Trim();
-                var trailingComma = rawValue.EndsWith(',');
-                var cleanValue = trailingComma ? rawValue[..^1].TrimEnd() : rawValue;
-                var newVal = ov.NewValue.Trim();
-
-                var suffixComma = trailingComma ? "," : string.Empty;
-                lines[i] = $"{match.Groups[1].Value}{propName}{match.Groups[3].Value}{newVal}{suffixComma}{match.Groups[5].Value}";
-                edits.Add(new RuleEditPreview(
-                    $"Override: {ov.ObjectName}",
-                    ov.RelativeNdfPath,
-                    block.ObjectName,
-                    propName,
-                    cleanValue,
-                    newVal,
-                    i + 1));
-            }
+            if(key.Equals("TagSet",Ignore) && v is NdfListValue tags)
+                tag |= tags.Items.OfType<NdfPrimitiveValue>().Any(t=>t.Raw.Trim('\'','"').Equals(term,Ignore));
         }
-
-        return new NdfPatchResult(string.Join(newline, lines), edits);
+        if(mode=="tag") return tag;
+        if(mode=="factory" || hasFactory && !category.Equals(term,Ignore)) return false;
+        return tag || obj.Name.Split('_').Contains(term,StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Applies a declarative AdditiveOperation (CloneObjectFromTemplate, AddPropertyToObject, or AppendListElement)
-    /// directly onto WARNO NDF source text while preserving original formatting.
-    /// </summary>
-    public static NdfPatchResult ApplyAdditive(string ndfText, AdditiveOperation op)
+    private static Func<string,bool> Selector(string path)
     {
-        if (!op.Enabled) return new NdfPatchResult(ndfText, []);
-
-        var lines = SplitLines(ndfText, out var newline).ToList();
-        var blocks = FindTopLevelBlocks(lines.ToArray());
-        var edits = new List<RuleEditPreview>();
-
-        switch (op.Kind)
+        path=path.Trim();
+        if(path.Contains("[*]"))
         {
-            case AdditiveOperationKind.CloneObjectFromTemplate:
-            {
-                if (string.IsNullOrWhiteSpace(op.TargetOrTemplateObject) || string.IsNullOrWhiteSpace(op.NewObjectName))
-                    return new NdfPatchResult(ndfText, []);
-
-                if (blocks.Any(b => b.ObjectName.Equals(op.NewObjectName.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    return new NdfPatchResult(ndfText, []); // Avoid duplicate name collision
-
-                var srcBlock = blocks.FirstOrDefault(b =>
-                    b.ObjectName.Equals(op.TargetOrTemplateObject.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (string.IsNullOrEmpty(srcBlock.ObjectName))
-                    return new NdfPatchResult(ndfText, []);
-
-                var cloned = new List<string>();
-                var newGuid = string.IsNullOrWhiteSpace(op.GeneratedGuid) ? Guid.NewGuid().ToString("D") : op.GeneratedGuid;
-
-                for (var i = srcBlock.StartLine; i <= srcBlock.EndLine; i++)
-                {
-                    var line = lines[i];
-                    if (i == srcBlock.StartLine)
-                    {
-                        line = line.Replace(srcBlock.ObjectName, op.NewObjectName.Trim(), StringComparison.OrdinalIgnoreCase);
-                    }
-                    else if (line.Contains("DescriptorId", StringComparison.OrdinalIgnoreCase) && line.Contains("GUID:{", StringComparison.OrdinalIgnoreCase))
-                    {
-                        line = Regex.Replace(line, @"GUID:\{[0-9a-fA-F\-]{36}\}", $"GUID:{{{newGuid}}}");
-                    }
-                    cloned.Add(line);
-                }
-
-                lines.Add(string.Empty);
-                lines.AddRange(cloned);
-                edits.Add(new RuleEditPreview(
-                    $"Clone {op.NewObjectName}",
-                    op.RelativeNdfPath,
-                    op.NewObjectName.Trim(),
-                    "Object",
-                    $"Template: {srcBlock.ObjectName}",
-                    $"Cloned (+GUID:{{{newGuid}}})",
-                    lines.Count));
-                break;
-            }
-
-            case AdditiveOperationKind.AddPropertyToObject:
-            {
-                if (string.IsNullOrWhiteSpace(op.TargetOrTemplateObject) ||
-                    string.IsNullOrWhiteSpace(op.PropertyName) ||
-                    string.IsNullOrWhiteSpace(op.ValueOrElement))
-                    return new NdfPatchResult(ndfText, []);
-
-                var targetBlock = blocks.FirstOrDefault(b =>
-                    b.ObjectName.Equals(op.TargetOrTemplateObject.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (string.IsNullOrEmpty(targetBlock.ObjectName))
-                    return new NdfPatchResult(ndfText, []);
-
-                var insertLine = $"    {op.PropertyName.Trim()} = {op.ValueOrElement.Trim()}";
-                lines.Insert(targetBlock.EndLine, insertLine);
-                edits.Add(new RuleEditPreview(
-                    $"Add Property: {op.PropertyName}",
-                    op.RelativeNdfPath,
-                    targetBlock.ObjectName,
-                    op.PropertyName.Trim(),
-                    "(none)",
-                    op.ValueOrElement.Trim(),
-                    targetBlock.EndLine + 1));
-                break;
-            }
-
-            case AdditiveOperationKind.AppendListElement:
-            {
-                if (string.IsNullOrWhiteSpace(op.TargetOrTemplateObject) ||
-                    string.IsNullOrWhiteSpace(op.PropertyName) ||
-                    string.IsNullOrWhiteSpace(op.ValueOrElement))
-                    return new NdfPatchResult(ndfText, []);
-
-                var targetBlock = blocks.FirstOrDefault(b =>
-                    b.ObjectName.Equals(op.TargetOrTemplateObject.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (string.IsNullOrEmpty(targetBlock.ObjectName))
-                    return new NdfPatchResult(ndfText, []);
-
-                for (var i = targetBlock.StartLine; i <= targetBlock.EndLine; i++)
-                {
-                    if (!lines[i].Contains(op.PropertyName.Trim(), StringComparison.OrdinalIgnoreCase) ||
-                        !lines[i].Contains('='))
-                        continue;
-
-                    // Locate closing ']' of this list property
-                    for (var j = i; j <= targetBlock.EndLine; j++)
-                    {
-                        var closeIdx = lines[j].IndexOf(']');
-                        if (closeIdx < 0) continue;
-
-                        if (j == i)
-                        {
-                            // Single-line list e.g. TagSet = [ 'Tank', 'NATO' ]
-                            var before = lines[j][..closeIdx].TrimEnd();
-                            var sep = before.EndsWith('[') ? " " : ", ";
-                            lines[j] = $"{before}{sep}{op.ValueOrElement.Trim()} {lines[j][closeIdx..]}";
-                        }
-                        else
-                        {
-                            // Multi-line list: ensure previous non-empty item has trailing comma, then insert before ']'
-                            var prev = j - 1;
-                            while (prev > i && string.IsNullOrWhiteSpace(lines[prev])) prev--;
-                            if (prev > i && !lines[prev].TrimEnd().EndsWith(',') && !lines[prev].TrimEnd().EndsWith('['))
-                            {
-                                lines[prev] = lines[prev].TrimEnd() + ",";
-                            }
-                            var indent = new string(' ', Math.Max(4, lines[j].TakeWhile(char.IsWhiteSpace).Count() + 4));
-                            lines.Insert(j, $"{indent}{op.ValueOrElement.Trim()}");
-                        }
-
-                        edits.Add(new RuleEditPreview(
-                            $"Append to {op.PropertyName}",
-                            op.RelativeNdfPath,
-                            targetBlock.ObjectName,
-                            op.PropertyName.Trim(),
-                            "[...]",
-                            $"+ {op.ValueOrElement.Trim()}",
-                            j + 1));
-                        return new NdfPatchResult(string.Join(newline, lines), edits);
-                    }
-                }
-                break;
-            }
+            var pattern=new Regex("^"+Regex.Escape(path).Replace(@"\[\*]",@"\[\d+\]")+"$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            return pattern.IsMatch;
         }
-
-        return new NdfPatchResult(string.Join(newline, lines), edits);
+        return path.Contains('.') || path.Contains('[')
+            ? candidate=>candidate.Equals(path,Ignore)
+            : candidate=>candidate.Equals(path,Ignore)||candidate.EndsWith("."+path,Ignore);
     }
 
-    private static bool TryComputeNumericUpdate(
-        string valueText,
-        RuleOperation operation,
-        double operand,
-        out string updated)
+    public static NdfPatchResult ApplyRule(string ndfText,BalanceRule rule,IReadOnlyList<ManualObjectList>? manualLists=null)
     {
-        updated = valueText;
-
-        var numMatch = LeadingNumberRegex().Match(valueText);
-        if (!numMatch.Success)
+        if(!rule.Enabled || !double.IsFinite(rule.Value) || string.IsNullOrWhiteSpace(rule.PropertyPath)) return new(ndfText,[]);
+        var filter=rule.TargetFilter.Trim();
+        HashSet<string>? names=null;
+        if(filter.StartsWith("List:",Ignore))
         {
-            return false;
+            var lists=manualLists?.Where(l=>l.Name.Equals(filter[5..].Trim(),Ignore) &&
+                WarnoRulePresets.Canonical(l.RelativeNdfPath).Equals(WarnoRulePresets.Canonical(rule.RelativeNdfPath),Ignore)).ToList();
+            if(lists?.Count!=1 || filter[5..].Trim().Length==0) return new(ndfText,[]);
+            names=new(lists[0].ObjectNames,StringComparer.OrdinalIgnoreCase);
         }
+        return Patch(ndfText,rule.Name,rule.RelativeNdfPath,rule.PropertyPath,
+            obj=>names?.Contains(obj.Name)??Matches(obj,filter),
+            (v,old)=>v is NdfPrimitiveValue ? Update(old,rule) : old);
+    }
 
-        var numPart = numMatch.Groups[1].Value;
-        var unitSuffix = numMatch.Groups[2].Value; // e.g. " * Metre" or ""
-        if (!double.TryParse(numPart, NumberStyles.Float, CultureInfo.InvariantCulture, out var current))
+    public static NdfPatchResult ApplyOverride(string ndfText,NdfOverride ov)
+    {
+        if(!ov.Enabled || string.IsNullOrWhiteSpace(ov.ObjectName) || string.IsNullOrWhiteSpace(ov.PropertyPath) ||
+            string.IsNullOrWhiteSpace(ov.NewValue)) return new(ndfText,[]);
+        return Patch(ndfText,"Override: "+ov.ObjectName,ov.RelativeNdfPath,ov.PropertyPath,
+            o=>o.Name.Equals(ov.ObjectName.Trim(),Ignore),(_,_)=>ov.NewValue.Trim());
+    }
+
+    private static NdfPatchResult Patch(string text,string name,string file,string path,
+        Func<NdfObject,bool> matches,Func<NdfValue,string,string> change)
+    {
+        var select=Selector(path);
+        var edits=new List<RuleEditPreview>();
+        var result=new StringBuilder();
+        int cursor=0;
+        foreach(var obj in NdfParser.Parse(text).Objects)
         {
-            return false;
+            if(obj.IsAlias || obj.Name.Length==0 || !matches(obj)) continue;
+            foreach(var (field,v) in Fields(obj))
+            {
+                if(v.Start<cursor || !select(field)) continue;
+                var old=text[v.Start..v.End];
+                var next=change(v,old);
+                if(old==next) continue;
+                edits.Add(new(name,file,obj.Name,field,old,next,v.Line));
+                result.Append(text,cursor,v.Start-cursor).Append(next);
+                cursor=v.End;
+            }
         }
+        return new(cursor==0 ? text : result.Append(text,cursor,text.Length-cursor).ToString(),edits);
+    }
 
-        var isInteger = !numPart.Contains('.');
-        var next = operation switch
+    [GeneratedRegex(@"^([+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?)(\s*\*\s*[A-Za-z_]\w*)?$")]
+    private static partial Regex Numeric();
+    private static string Update(string old,BalanceRule rule)
+    {
+        var m=Numeric().Match(old);
+        var culture=CultureInfo.InvariantCulture;
+        if(!m.Success || !decimal.TryParse(m.Groups[1].Value,NumberStyles.Float,culture,out var x)) return old;
+        var operand=(decimal)rule.Value;
+        var next=rule.Operation switch
         {
-            RuleOperation.Multiply => current * operand,
-            RuleOperation.Add => current + operand,
-            RuleOperation.PercentChange => current * (1.0 + operand / 100.0),
-            RuleOperation.Set => operand,
-            _ => current
+            RuleOperation.Add=>x+operand,
+            RuleOperation.Multiply=>x*operand,
+            RuleOperation.PercentChange=>x*(1+operand/100),
+            RuleOperation.Set=>operand,
+            _=>x
         };
-
-        var formatted = isInteger
-            ? Math.Round(next).ToString("0", CultureInfo.InvariantCulture)
-            : Math.Round(next, 3).ToString("0.###", CultureInfo.InvariantCulture);
-
-        updated = formatted + unitSuffix;
-        return true;
+        var fractional=m.Groups[1].Value.Contains('.');
+        if(!fractional && rule.Operation is RuleOperation.Multiply or RuleOperation.PercentChange)
+            next=Math.Round(next,MidpointRounding.AwayFromZero);
+        if(next==x) return old;
+        var raw=next.ToString("0.############################",culture);
+        if(fractional && !raw.Contains('.')) raw+=".0";
+        return raw+m.Groups[2].Value;
     }
 
-    private readonly record struct ObjectBlock(string ObjectName, int StartLine, int EndLine);
-
-    private static List<ObjectBlock> FindTopLevelBlocks(string[] lines)
+    public static NdfPatchResult ApplyAdditive(string ndfText,AdditiveOperation op)
     {
-        var blocks = new List<ObjectBlock>();
-        string? currentName = null;
-        var startLine = -1;
-        var depth = 0;
-        var seenOpenParen = false;
-
-        for (var i = 0; i < lines.Length; i++)
+        var unchanged=new NdfPatchResult(ndfText,[]);
+        if(!op.Enabled || string.IsNullOrWhiteSpace(op.TargetOrTemplateObject)) return unchanged;
+        var doc=NdfParser.Parse(ndfText);
+        var obj=doc.FindObject(op.TargetOrTemplateObject.Trim());
+        if(obj==null || obj.IsAlias) return unchanged;
+        var nl=ndfText.Contains("\r\n")?"\r\n":"\n";
+        var name=obj.Name;
+        var key=op.PropertyName.Trim();
+        var value=op.ValueOrElement.Trim();
+        string output;
+        var line=obj.Line;
+        if(op.Kind==AdditiveOperationKind.CloneObjectFromTemplate)
         {
-            var line = lines[i];
-
-            if (currentName is null)
+            name=op.NewObjectName.Trim();
+            if(!Regex.IsMatch(name,@"^[A-Za-z_]\w*$") || doc.FindObject(name)!=null) return unchanged;
+            var clone=ndfText[obj.Start..obj.End];
+            if(obj.FindProperty("DescriptorId")?.Value is NdfPrimitiveValue id && id.Raw.StartsWith("GUID:",Ignore))
             {
-                var header = TopLevelObjectHeaderRegex().Match(line);
-                if (!header.Success) continue;
-
-                currentName = header.Groups[1].Value;
-                startLine = i;
-                depth = 0;
-                seenOpenParen = false;
+                var guid=string.IsNullOrWhiteSpace(op.GeneratedGuid)?Guid.NewGuid():Guid.Parse(op.GeneratedGuid);
+                clone=clone[..(id.Start-obj.Start)]+$"GUID:{{{guid:D}}}"+clone[(id.End-obj.Start)..];
             }
-
-            foreach (var ch in line)
+            int start=obj.NameStart-obj.Start;
+            clone=clone[..start]+name+clone[(start+obj.Name.Length)..];
+            foreach(var (from,to) in op.ReferenceReplacements)
             {
-                if (ch == '(')
-                {
-                    depth++;
-                    seenOpenParen = true;
-                }
-                else if (ch == ')')
-                {
-                    depth--;
-                }
+                if(!Regex.IsMatch(to,@"^[A-Za-z_]\w*$")) throw new InvalidDataException("Invalid replacement name.");
+                var prior=clone;
+                clone=Regex.Replace(clone,@"(?<=/)"+Regex.Escape(from)+@"(?!\w)",_=>to);
+                if(prior==clone) throw new InvalidDataException($"Missing reference to {from} in {obj.Name}.");
             }
-
-            if (seenOpenParen && depth <= 0)
+            output=ndfText+nl+nl+clone;
+            line=ndfText.Count(c=>c=='\n')+3;
+            key="Clone";
+            value=name;
+        }
+        else
+        {
+            if(key.Length==0 || value.Length==0) return unchanged;
+            if(op.Kind==AdditiveOperationKind.AddPropertyToObject)
             {
-                blocks.Add(new ObjectBlock(currentName, startLine, i));
-                currentName = null;
+                if(!Regex.IsMatch(key,@"^[A-Za-z_]\w*$") || obj.FindProperty(key)!=null) return unchanged;
+                output=ndfText.Insert(obj.End-1,$"{nl}    {key} = {value}{nl}");
             }
-        }
-
-        if (currentName is not null)
-        {
-            blocks.Add(new ObjectBlock(currentName, startLine, lines.Length - 1));
-        }
-
-        return blocks;
-    }
-
-    private static bool MatchesFilter(string[] lines, ObjectBlock block, string filter)
-    {
-        if (string.IsNullOrWhiteSpace(filter) ||
-            filter.Equals("All", StringComparison.OrdinalIgnoreCase) ||
-            filter.Equals("All Units", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (block.ObjectName.Contains(filter, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        for (var i = block.StartLine; i <= block.EndLine; i++)
-        {
-            if (lines[i].Contains(filter, StringComparison.OrdinalIgnoreCase))
+            else
             {
-                return true;
+                var select=Selector(key);
+                var lists=Fields(obj).Where(f=>select(f.Path)).Select(f=>f.Value).OfType<NdfListValue>().ToList();
+                if(lists.Count!=1) return unchanged;
+                var list=lists[0];
+                line=list.Line;
+                var insert=list.Items.LastOrDefault()?.End;
+                output=insert is int pos ? ndfText.Insert(pos,", "+value) : ndfText.Insert(list.End-1," "+value+" ");
             }
         }
-
-        return false;
-    }
-
-    private static string[] SplitLines(string text, out string newline)
-    {
-        newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        return text.Split(["\r\n", "\n"], StringSplitOptions.None);
+        return new(output,[new(op.Kind.ToString(),op.RelativeNdfPath,name,key,"",value,line)]);
     }
 }

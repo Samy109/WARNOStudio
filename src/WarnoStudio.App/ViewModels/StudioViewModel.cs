@@ -47,7 +47,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public ModProject Project { get; }
     public IReadOnlyList<InstalledMod> AvailableMods { get; }
-    public IReadOnlyList<string> CommonNdfFiles => WarnoRulePresets.CommonNdfFiles;
+    public IReadOnlyList<string> CommonNdfFiles {get;}
     public IReadOnlyList<BalanceRule> RulePresets => WarnoRulePresets.BuiltInPresets;
     public IReadOnlyList<RuleOperation> RuleOperations { get; } = Enum.GetValues<RuleOperation>();
     public IReadOnlyList<SkirmishGameMode> SkirmishModes { get; } = Enum.GetValues<SkirmishGameMode>();
@@ -98,10 +98,10 @@ public sealed partial class StudioViewModel : ObservableObject
     private string _newRuleName = "Tank Health +25%";
 
     [ObservableProperty]
-    private string _newRuleNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    private string _newRuleNdfPath = WarnoRulePresets.Units;
 
     [ObservableProperty]
-    private string _newRuleFilter = "Tank";
+    private string _newRuleFilter = "Factory:Tanks";
 
     [ObservableProperty]
     private string _newRuleProperty = "MaxPhysicalDamages";
@@ -125,7 +125,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     // Interactive Advanced NDF Browser & Override Composer
     [ObservableProperty]
-    private string _selectedNdfFile = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    private string _selectedNdfFile = WarnoRulePresets.Units;
 
     [ObservableProperty]
     private string _ndfSearchQuery = string.Empty;
@@ -160,10 +160,8 @@ public sealed partial class StudioViewModel : ObservableObject
     private string _newUnitTemplateName = "Descriptor_Unit_M1A1_Abrams_US";
 
     [ObservableProperty]
-    private bool _includeCadavreAndShowroom = true;
-
-    [ObservableProperty]
-    private bool _includeSoundAndEffects;
+    private string _newUnitCoalition="Inherit";
+    public string[] CoalitionOptions { get; }=["Inherit","NATO","PACT"];
 
     [ObservableProperty]
     private string _newUnitName = "M1A2_Custom_US";
@@ -291,9 +289,9 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public bool IsSimpleDataMode => !IsAdvancedNdfMode;
     public bool CanRunBuild => !IsBuilding && _warnoPaths is not null;
-    public string CompatibilityBadge => Project.RequiresRuntimeLoader
+    public string CompatibilityBadge => Project.RequiresRuntimeLoader || (_warnoPaths!=null && _runtimeLoader.IsInstalled(_warnoPaths))
         ? "Single-Player (WarnoModLoader)"
-        : "Multiplayer Safe (Standard Mod)";
+        : "Standard mod (runtime loader not detected)";
 
     public StudioViewModel(
         ModProject project,
@@ -314,6 +312,8 @@ public sealed partial class StudioViewModel : ObservableObject
         _vanillaArchive = vanillaArchive;
         _dialogs = dialogs;
         _warnoPaths = warnoPaths;
+        CommonNdfFiles=warnoPaths!=null && VanillaArchive.Exists(warnoPaths)
+            ? vanillaArchive.ListNdfFiles(warnoPaths) : WarnoRulePresets.CommonNdfFiles;
         AvailableMods = availableMods;
         _onClose = onClose;
 
@@ -340,6 +340,23 @@ public sealed partial class StudioViewModel : ObservableObject
         RefreshLoaderStatus();
 
         _currentPlan = _buildPlanner.Plan(Project);
+        Observe(SourceEntries);
+        Observe(SimpleRules);
+        Observe(NdfOverrides);
+        Observe(AdditiveOperations);
+        Observe(Scenarios);
+        Observe(AiGraphs);
+    }
+
+    private int revision;
+    private void Observe<T>(ObservableCollection<T> items) where T:ProjectEntry
+    {
+        foreach(var item in items) item.EnabledChanged+=RefreshPlan;
+        items.CollectionChanged+=(_,change)=>{
+            if(change.OldItems!=null) foreach(T entry in change.OldItems) entry.EnabledChanged-=RefreshPlan;
+            if(change.NewItems!=null) foreach(T entry in change.NewItems) entry.EnabledChanged+=RefreshPlan;
+            RefreshPlan();
+        };
     }
 
     partial void OnProjectNameChanged(string value)
@@ -371,6 +388,15 @@ public sealed partial class StudioViewModel : ObservableObject
     }
 
     partial void OnIsBuildingChanged(bool value) => OnPropertyChanged(nameof(CanRunBuild));
+
+    partial void OnSelectedNdfFileChanged(string value)
+    {
+        _loadedNdfDocument=null;
+        SelectedNdfObject=null;
+        FilteredNdfObjects.Clear();
+        SelectedObjectProperties.Clear();
+        NewOverrideObject=NewOverrideProperty=NewOverrideValue=string.Empty;
+    }
 
     partial void OnNdfSearchQueryChanged(string value) => ApplyNdfObjectFilter();
 
@@ -453,7 +479,8 @@ public sealed partial class StudioViewModel : ObservableObject
     private void AddSourceMod(InstalledMod? mod)
     {
         if (mod is null) return;
-        if (SourceEntries.Any(e => e.ModName.Equals(mod.Name, StringComparison.OrdinalIgnoreCase)))
+        if (SourceEntries.Any(e => mod.WorkshopId!=null ? e.WorkshopId==mod.WorkshopId :
+            string.Equals(e.LocalPath,mod.RootPath,StringComparison.OrdinalIgnoreCase)))
         {
             StatusMessage = $"\"{mod.Name}\" is already in Base & Sources.";
             return;
@@ -570,7 +597,7 @@ public sealed partial class StudioViewModel : ObservableObject
             return;
         }
 
-        if (!double.TryParse(NewRuleValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericVal))
+        if (!double.TryParse(NewRuleValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericVal) || !double.IsFinite(numericVal))
         {
             StatusMessage = "Rule Value must be a valid number.";
             return;
@@ -616,7 +643,7 @@ public sealed partial class StudioViewModel : ObservableObject
         if (rule is null) return;
         _editingRule = rule;
         NewRuleName = rule.Name;
-        NewRuleNdfPath = rule.RelativeNdfPath;
+        NewRuleNdfPath = WarnoRulePresets.Canonical(rule.RelativeNdfPath);
         NewRuleFilter = rule.TargetFilter;
         NewRuleProperty = rule.PropertyPath;
         NewRuleOperation = rule.Operation;
@@ -627,20 +654,21 @@ public sealed partial class StudioViewModel : ObservableObject
     [RelayCommand]
     private void CreateCompleteUnit()
     {
-        var blueprint = new NewUnitBlueprint(
-            NewUnitName,
-            "NATO",
-            int.TryParse(NewUnitCostText, out var c) ? c : 250,
-            int.TryParse(NewUnitHealthText, out var h) ? h : 10,
-            int.TryParse(NewUnitSpeedText, out var s) ? s : 70,
-            NewUnitWeaponName,
-            int.TryParse(NewUnitWeaponRangeText, out var r) ? r : 2275,
-            SelectedEntityArchetype,
-            string.IsNullOrWhiteSpace(NewUnitTemplateName) ? "Descriptor_Unit_M1A1_Abrams_US" : NewUnitTemplateName.Trim(),
-            IncludeCadavreAndShowroom,
-            IncludeSoundAndEffects);
-
-        var bundle = EntityCreatorService.CreateCompleteUnit(blueprint);
+        if(!int.TryParse(NewUnitCostText,out var c) || !int.TryParse(NewUnitHealthText,out var h) ||
+            !int.TryParse(NewUnitSpeedText,out var speed) || !int.TryParse(NewUnitWeaponRangeText,out var range))
+        { StatusMessage="Enter whole numbers for the entity statistics."; return; }
+        if(_warnoPaths==null) { StatusMessage="Select your WARNO installation to check templates."; return; }
+        CreatedUnitBundle bundle;
+        try
+        {
+            var blueprint=new NewUnitBlueprint(NewUnitName,NewUnitCoalition,c,h,speed,NewUnitWeaponName,range,
+                SelectedEntityArchetype,NewUnitTemplateName.Trim());
+            bundle=EntityCreatorService.CreateCompleteUnit(blueprint,path=>_vanillaArchive.ReadText(_warnoPaths,path));
+            if(bundle.GeneratedAdditiveOperations.Any(op=>AdditiveOperations.Any(a=>a.RelativeNdfPath==op.RelativeNdfPath &&
+                a.NewObjectName.Equals(op.NewObjectName,StringComparison.OrdinalIgnoreCase))))
+                throw new InvalidDataException("A queued clone already uses that name.");
+        }
+        catch(Exception ex) { StatusMessage=ex.Message; return; }
         foreach (var op in bundle.GeneratedAdditiveOperations)
         {
             Project.Data.AdditiveOperations.Add(op);
@@ -653,13 +681,15 @@ public sealed partial class StudioViewModel : ObservableObject
         }
 
         RefreshPlan();
-        StatusMessage = $"Created {SelectedEntityArchetype} '{bundle.UnitDescriptorName}' across {bundle.TouchedFiles.Count} NDF file(s) ({bundle.GeneratedAdditiveOperations.Count} clones + {bundle.GeneratedOverrides.Count} overrides).";
+        StatusMessage = $"Queued {SelectedEntityArchetype} '{bundle.UnitDescriptorName}' across {bundle.TouchedFiles.Count} NDF file(s) ({bundle.GeneratedAdditiveOperations.Count} clones + {bundle.GeneratedOverrides.Count} overrides).";
     }
 
     [RelayCommand]
     private void CreateManualList()
     {
         var name = string.IsNullOrWhiteSpace(NewManualListName) ? $"Manual List {ManualLists.Count + 1}" : NewManualListName.Trim();
+        if(ManualLists.Any(l=>l.Name.Equals(name,StringComparison.OrdinalIgnoreCase)))
+        { StatusMessage="Choose a unique list name."; return; }
         var list = new ManualObjectList
         {
             Name = name,
@@ -685,9 +715,12 @@ public sealed partial class StudioViewModel : ObservableObject
         }
 
         var list = SelectedManualList!;
+        if(!WarnoRulePresets.Canonical(list.RelativeNdfPath).Equals(SelectedNdfFile,StringComparison.OrdinalIgnoreCase))
+        { StatusMessage="Select a list for this file."; return; }
         if (!list.ObjectNames.Contains(SelectedNdfObject.Name, StringComparer.OrdinalIgnoreCase))
         {
             list.ObjectNames.Add(SelectedNdfObject.Name);
+            RefreshPlan();
             StatusMessage = $"Added '{SelectedNdfObject.Name}' to Manual List '{list.Name}' ({list.ObjectNames.Count} total). Use filter 'List:{list.Name}' in Simple Rules.";
         }
     }
@@ -697,7 +730,7 @@ public sealed partial class StudioViewModel : ObservableObject
     {
         if (list is null) return;
         NewRuleFilter = $"List:{list.Name}";
-        NewRuleNdfPath = list.RelativeNdfPath;
+        NewRuleNdfPath = WarnoRulePresets.Canonical(list.RelativeNdfPath);
         IsAdvancedNdfMode = false;
         StatusMessage = $"Set Simple Rule Target Filter to 'List:{list.Name}' ({list.ObjectNames.Count} hand-picked objects).";
     }
@@ -706,6 +739,8 @@ public sealed partial class StudioViewModel : ObservableObject
     private void RemoveManualList(ManualObjectList? list)
     {
         if (list is null) return;
+        if(SimpleRules.Any(r=>r.TargetFilter.Trim().Equals("List:"+list.Name,StringComparison.OrdinalIgnoreCase)))
+        { StatusMessage="Remove the rule reference before deleting this list."; return; }
         Project.Data.ManualLists.Remove(list);
         ManualLists.Remove(list);
         if (SelectedManualList == list) SelectedManualList = ManualLists.FirstOrDefault();
@@ -779,6 +814,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private void RemoveBalanceRule(BalanceRule? rule)
     {
         if (rule is null) return;
+        if (_editingRule==rule) _editingRule=null;
         Project.Data.SimpleRules.Remove(rule);
         SimpleRules.Remove(rule);
         RefreshPlan();
@@ -799,17 +835,18 @@ public sealed partial class StudioViewModel : ObservableObject
 
         try
         {
-            var edits = await Task.Run(() => _modBuilder.PreviewDataChanges(_warnoPaths, Project));
-            foreach (var edit in edits.Take(150))
+            var requested=revision;
+            var snapshot=System.Text.Json.JsonSerializer.Deserialize<ModProject>(System.Text.Json.JsonSerializer.Serialize(Project))!;
+            var edits = await Task.Run(() => _modBuilder.PreviewDataChanges(_warnoPaths, snapshot));
+            if(requested!=revision) return;
+            foreach (var edit in edits)
             {
                 PreviewEdits.Add(edit);
             }
 
             PreviewSummary = edits.Count == 0
                 ? "0 matches found. Check your Target Filter and Property Name."
-                : edits.Count > 150
-                    ? $"Matched {edits.Count} values across WARNO GameData (showing first 150)."
-                    : $"Matched {edits.Count} value(s) across WARNO GameData.";
+                : $"{edits.Count} edits across {edits.Select(e=>(e.RelativeNdfPath,e.ObjectName)).Distinct().Count()} objects.";
             StatusMessage = PreviewSummary;
         }
         catch (Exception ex)
@@ -833,6 +870,8 @@ public sealed partial class StudioViewModel : ObservableObject
             return;
         }
 
+        _loadedNdfDocument=null;
+        SelectedNdfObject=null;
         var path = SelectedNdfFile.Trim();
         NdfBrowserStatus = $"Loading {Path.GetFileName(path)} from WARNO base.zip...";
         FilteredNdfObjects.Clear();
@@ -846,6 +885,7 @@ public sealed partial class StudioViewModel : ObservableObject
                 return NdfParser.Parse(text);
             });
 
+            if(path!=SelectedNdfFile.Trim()) return;
             _loadedNdfDocument = doc;
             ApplyNdfObjectFilter();
             NdfBrowserStatus = $"Loaded {doc.Objects.Count} objects from {Path.GetFileName(path)}.";
@@ -922,14 +962,19 @@ public sealed partial class StudioViewModel : ObservableObject
     [RelayCommand]
     private void AddScenarioEntry()
     {
-        var sourceName = SelectedDiscoveredScenario?.Name ?? "Conq_2x2_Death_Row";
-        var newName = SelectedDiscoveredScenario?.SuggestedConvertedName()
-                      ?? $"{ScenarioScanner.SwapModeTag(sourceName, NewScenarioMode)}_WS_{Scenarios.Count + 1}";
+        if(SelectedDiscoveredScenario==null) { StatusMessage="Select a scenario first."; return; }
+        var sourceName=SelectedDiscoveredScenario.Name;
+        var stem=ScenarioScanner.SwapModeTag(sourceName,NewScenarioMode)+"_WS";
+        var newName=stem;
+        for(int i=2;Scenarios.Any(x=>x.NewScenarioName.Equals(newName,StringComparison.OrdinalIgnoreCase));i++)
+            newName=stem+"_"+i;
         var lobby = string.IsNullOrWhiteSpace(NewScenarioLobbyName)
             ? $"{sourceName} ({NewScenarioMode})"
             : NewScenarioLobbyName.Trim();
-        var players = int.TryParse(NewScenarioPlayersText, out var p) ? Math.Clamp(p, 2, 20) : 4;
-        var scale = double.TryParse(NewScenarioZoneScaleText, NumberStyles.Float, CultureInfo.InvariantCulture, out var sc) ? sc : 100.0;
+        if(!int.TryParse(NewScenarioPlayersText,out var players) || players is <2 or >20 ||
+            !double.TryParse(NewScenarioZoneScaleText,NumberStyles.Float,CultureInfo.InvariantCulture,out var scale) ||
+            !double.IsFinite(scale) || scale<0)
+        { StatusMessage="Enter 2–20 slots and a nonnegative scale."; return; }
 
         var entry = new ScenarioEntry
         {
@@ -1043,13 +1088,9 @@ public sealed partial class StudioViewModel : ObservableObject
             }
         };
 
-        if (graph.Nodes.Count > 0)
-        {
-            var prev = graph.Nodes[^1];
-            graph.Edges.Add(new LogicEdge { FromNodeId = prev.Id, FromPort = "out", ToNodeId = node.Id, ToPort = "in" });
-        }
-
+        var previous=graph.Nodes.LastOrDefault();
         graph.Nodes.Add(node);
+        if(previous!=null) graph.Connect(previous,node);
         SelectedCanvasNode = node;
         RefreshSelectedGraphNodes();
         CanvasRevision++;
@@ -1095,6 +1136,21 @@ public sealed partial class StudioViewModel : ObservableObject
         try
         {
             var imported = ProjectStore.ImportDataProfileFromFile(path);
+            var names=ManualLists.Select(l=>l.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if(imported.ManualLists.Any(l=>!names.Add(l.Name)))
+                throw new InvalidDataException("Duplicate manual list name. Resolve the conflict before importing.");
+            foreach(var list in imported.ManualLists)
+            {
+                list.Id=Guid.NewGuid().ToString("N");
+                Project.Data.ManualLists.Add(list);
+                ManualLists.Add(list);
+            }
+            foreach(var op in imported.AdditiveOperations)
+            {
+                op.Id=Guid.NewGuid().ToString("N");
+                Project.Data.AdditiveOperations.Add(op);
+                AdditiveOperations.Add(op);
+            }
             foreach (var r in imported.SimpleRules)
             {
                 r.Id = Guid.NewGuid().ToString("N");
@@ -1109,7 +1165,7 @@ public sealed partial class StudioViewModel : ObservableObject
             }
 
             RefreshPlan();
-            StatusMessage = $"Imported {imported.SimpleRules.Count} rule(s) and {imported.NdfOverrides.Count} override(s) from {Path.GetFileName(path)}.";
+            StatusMessage = $"Imported {imported.ManualLists.Count} lists, {imported.AdditiveOperations.Count} additions, {imported.SimpleRules.Count} rule(s) and {imported.NdfOverrides.Count} override(s) from {Path.GetFileName(path)}.";
         }
         catch (Exception ex)
         {
@@ -1354,7 +1410,6 @@ public sealed partial class StudioViewModel : ObservableObject
             return;
         }
 
-        _projectStore.Save(Project);
         IsBuilding = true;
         BuildLogs.Clear();
         StatusMessage = "Building mod with WARNO SDK...";
@@ -1364,9 +1419,10 @@ public sealed partial class StudioViewModel : ObservableObject
 
         try
         {
+            _projectStore.Save(Project);
             await _modBuilder.BuildAndActivateAsync(_warnoPaths, Project, AppendLog);
             RefreshLoaderStatus();
-            StatusMessage = $"Built and activated '{Project.Name}' in WARNO!";
+            StatusMessage = "Build completed. See the log for outputs.";
         }
         catch (Exception ex)
         {
@@ -1400,11 +1456,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
         var query = NdfSearchQuery.Trim();
         var matches = string.IsNullOrEmpty(query)
-            ? _loadedNdfDocument.Objects.Take(200)
+            ? _loadedNdfDocument.Objects
             : _loadedNdfDocument.Objects
                 .Where(o => o.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                             o.TypeName.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .Take(200);
+                ;
 
         foreach (var obj in matches)
         {
@@ -1418,34 +1474,16 @@ public sealed partial class StudioViewModel : ObservableObject
         string prefix,
         ObservableCollection<NdfPropertyRow> output)
     {
-        foreach (var prop in obj.Properties)
-        {
-            var fullProp = string.IsNullOrEmpty(prefix) ? prop.Name : $"{prefix}.{prop.Name}";
-            switch (prop.Value)
-            {
-                case NdfPrimitiveValue prim:
-                    output.Add(new NdfPropertyRow(objectName, fullProp, prim.Raw));
-                    break;
-                case NdfObjectValue nested:
-                    FlattenProperties(objectName, nested.Object, fullProp, output);
-                    break;
-                case NdfListValue list:
-                    var idx = 0;
-                    foreach (var item in list.Items)
-                    {
-                        if (item is NdfObjectValue listObj)
-                        {
-                            FlattenProperties(objectName, listObj.Object, $"{fullProp}[{idx}]", output);
-                        }
-                        idx++;
-                    }
-                    break;
-            }
-        }
+        foreach(var (path,value) in NdfPatcher.Fields(obj))
+            if(value is NdfPrimitiveValue primitive)
+                output.Add(new(objectName,path,primitive.Raw));
     }
 
     private void RefreshPlan()
     {
+        PreviewEdits.Clear();
+        revision++;
+        PreviewSummary="Preview the current project to review changes.";
         CurrentPlan = _buildPlanner.Plan(Project);
         OnPropertyChanged(nameof(CompatibilityBadge));
     }

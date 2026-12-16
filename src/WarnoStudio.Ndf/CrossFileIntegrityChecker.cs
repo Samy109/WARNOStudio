@@ -36,8 +36,24 @@ public static partial class CrossFileIntegrityChecker
             if (string.IsNullOrWhiteSpace(rule.PropertyPath))
                 issues.Add(new IntegrityIssue(IntegritySeverity.Error, rule.Name, "Rule has no target Property Name."));
 
+            if (!double.IsFinite(rule.Value))
+                issues.Add(new(IntegritySeverity.Error,rule.Name,"Non-finite value."));
+            if(rule.TargetFilter.Trim().StartsWith("List:",StringComparison.OrdinalIgnoreCase))
+            {
+                var name=rule.TargetFilter.Trim()[5..].Trim();
+                if(project.Data.ManualLists.Count(l=>l.Name.Equals(name,StringComparison.OrdinalIgnoreCase) &&
+                    WarnoRulePresets.Canonical(l.RelativeNdfPath).Equals(WarnoRulePresets.Canonical(rule.RelativeNdfPath),StringComparison.OrdinalIgnoreCase)
+                    && l.ObjectNames.Count>0)!=1)
+                    issues.Add(new(IntegritySeverity.Error,rule.Name,"List is missing, empty or ambiguous."));
+            }
             if (rule.Operation == RuleOperation.Multiply && rule.Value <= 0)
                 issues.Add(new IntegrityIssue(IntegritySeverity.Warning, rule.Name, $"Multiply by {rule.Value} will zero or invert values."));
+        }
+
+        foreach(var op in project.Data.AdditiveOperations.Where(a=>a.Enabled && a.Kind==AdditiveOperationKind.CloneObjectFromTemplate))
+        {
+            if(!Guid.TryParse(op.GeneratedGuid,out var id) || !seenGuids.TryAdd(id.ToString("D"),op.NewObjectName))
+                issues.Add(new(IntegritySeverity.Error,op.NewObjectName,"Invalid or duplicate clone GUID."));
         }
 
         foreach (var ov in project.Data.NdfOverrides.Where(o => o.Enabled))
@@ -48,10 +64,11 @@ public static partial class CrossFileIntegrityChecker
                 continue;
             }
 
+            if(!ov.PropertyPath.Split('.').Last().Equals("DescriptorId",StringComparison.OrdinalIgnoreCase)) continue;
             foreach (Match m in GuidTokenRegex().Matches(ov.NewValue))
             {
                 var guid = m.Groups[1].Value;
-                if (seenGuids.TryGetValue(guid, out var firstOwner))
+                if (seenGuids.TryGetValue(guid, out var firstOwner) && firstOwner!=ov.ObjectName)
                 {
                     issues.Add(new IntegrityIssue(
                         IntegritySeverity.Error,

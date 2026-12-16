@@ -14,7 +14,7 @@ namespace WarnoStudio.Warno;
 public sealed class ModBuilderService
 {
     private const string OriginalsFolder = "warnostudio-originals";
-    private const string MarkerFile = "warnostudio-project.txt";
+    private static readonly SemaphoreSlim BuildLock = new(1,1);
 
     private readonly VanillaArchive _vanilla = new();
     private readonly PythonLocator _python = new();
@@ -32,28 +32,56 @@ public sealed class ModBuilderService
     {
         var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var previews = new List<RuleEditPreview>();
+        var sources=project.Sources.Entries.Where(s=>s.Enabled).ToList();
+        if(sources.Any(s=>s.Kind!=SourceModKind.EditableLocal))
+            throw new InvalidOperationException("NDF preview requires an editable base.");
+        var changes=sources.Select(s=>(s.ModName,Deltas:_deltaAnalyzer.Analyze(s.LocalPath ??
+            throw new InvalidDataException($"Missing source {s.ModName}.")))).ToList();
+        string Load(string path)
+        {
+            if(texts.TryGetValue(path,out var cached)) return cached;
+            string? content=null,owner=null;
+            foreach(var source in changes)
+            {
+                var delta=source.Deltas.FirstOrDefault(d=>d.RelativePath.Equals(path,StringComparison.OrdinalIgnoreCase));
+                if(delta==null) continue;
+                if(owner==null)
+                {
+                    if(delta.FullPath==null) throw new InvalidDataException($"{path} deleted by {source.ModName}.");
+                    content=File.ReadAllText(delta.FullPath);
+                    owner=source.ModName;
+                }
+                else if(delta.FullPath!=null && delta.Kind!=DeltaKind.Added)
+                    content=NdfThreeWayMerger.Merge(_vanilla.ReadText(paths,path),owner,content!,source.ModName,File.ReadAllText(delta.FullPath)).MergedText;
+            }
+            return content??_vanilla.ReadText(paths,path);
+        }
 
         foreach (var op in project.Data.AdditiveOperations.Where(a => a.Enabled))
         {
-            var text = GetOrLoad(paths, texts, op.RelativeNdfPath);
+            var key=BuildFiles.Relative(WarnoRulePresets.Canonical(op.RelativeNdfPath));
+            var text=Load(key);
             var result = NdfPatcher.ApplyAdditive(text, op);
-            texts[op.RelativeNdfPath] = result.PatchedText;
+            if(result.Edits.Count==0) throw new InvalidDataException($"Cannot apply {op.Kind} to {op.TargetOrTemplateObject} in {key}.");
+            texts[key] = result.PatchedText;
             previews.AddRange(result.Edits);
         }
 
         foreach (var rule in project.Data.SimpleRules.Where(r => r.Enabled))
         {
-            var text = GetOrLoad(paths, texts, rule.RelativeNdfPath);
+            var key=BuildFiles.Relative(WarnoRulePresets.Canonical(rule.RelativeNdfPath));
+            var text=Load(key);
             var result = NdfPatcher.ApplyRule(text, rule, project.Data.ManualLists);
-            texts[rule.RelativeNdfPath] = result.PatchedText;
+            texts[key] = result.PatchedText;
             previews.AddRange(result.Edits);
         }
 
         foreach (var ov in project.Data.NdfOverrides.Where(o => o.Enabled))
         {
-            var text = GetOrLoad(paths, texts, ov.RelativeNdfPath);
+            var key=BuildFiles.Relative(WarnoRulePresets.Canonical(ov.RelativeNdfPath));
+            var text=Load(key);
             var result = NdfPatcher.ApplyOverride(text, ov);
-            texts[ov.RelativeNdfPath] = result.PatchedText;
+            texts[key] = result.PatchedText;
             previews.AddRange(result.Edits);
         }
 
@@ -64,7 +92,19 @@ public sealed class ModBuilderService
         WarnoPaths paths,
         ModProject project,
         Action<string> log,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool activate=true)
+    {
+        await BuildLock.WaitAsync(ct);
+        try
+        {
+            var snapshot = System.Text.Json.JsonSerializer.Deserialize<ModProject>(
+                System.Text.Json.JsonSerializer.Serialize(project))!;
+            await BuildAsync(paths, snapshot, log, ct,activate);
+        }
+        finally { BuildLock.Release(); }
+    }
+
+    private async Task BuildAsync(WarnoPaths paths, ModProject project, Action<string> log, CancellationToken ct,bool activate)
     {
         var modFolderName = SanitizeModName(project.Name);
         var activeSources = project.Sources.Entries.Where(e => e.Enabled).ToList();
@@ -83,57 +123,60 @@ public sealed class ModBuilderService
                 "Add at least one Base Source mod, Balance Rule, NDF Override, Additive Op, Scenario, or Runtime Graph before building.");
         }
 
-        if (activeScenarios.Count > 0)
+        var errors=CrossFileIntegrityChecker.Check(project).Where(i=>i.Severity==IntegritySeverity.Error).ToList();
+        if(errors.Count>0) throw new InvalidDataException(string.Join(Environment.NewLine,errors.Select(e=>e.Message)));
+        var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
+        var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
+        if(compiled && (hasData || activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal)))
+            throw new InvalidOperationException("Compiled sources cannot be combined with editable sources or NDF changes.");
+        foreach(var source in activeSources)
         {
-            log($"Generating {activeScenarios.Count} skirmish scenario source(s)...");
-            foreach (var scenario in activeScenarios)
-            {
-                var outDir = _scenarioBuilder.GenerateScenarioSource(scenario);
-                log($"  Generated scenario '{scenario.NewScenarioName}' ({scenario.TargetMode}) → {outDir}");
-            }
+            if(!Directory.Exists(source.LocalPath))
+                throw new InvalidOperationException($"Missing source {source.ModName}.");
+            var revision=MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
+            if(compiled && revision!=null && source.ModGenVersion is >0 && source.ModGenVersion!=revision)
+                throw new InvalidOperationException($"Update {source.ModName} for revision {revision} before combining. Compiled files cannot be migrated safely.");
+            if(compiled && !MergePlannerService.RuntimeFolders.Select(f=>Path.Combine(source.LocalPath,f))
+                .Any(f=>Directory.Exists(f) && Directory.EnumerateFiles(f,"*",SearchOption.AllDirectories).Any()))
+                throw new InvalidDataException($"No runtime files in {source.ModName}.");
         }
-
-        if (activeGraphs.Count > 0)
+        foreach(var entry in activeScenarios) ScenarioBuilder.Validate(entry);
+        void DeployExtras()
         {
-            log($"Deploying {activeGraphs.Count} Runtime Mod Loader graph(s)...");
-            _runtimeLoader.InstallAndDeployGraphs(paths, project, log);
+            foreach(var entry in activeScenarios)
+                log($"Scenario source only: {_scenarioBuilder.GenerateScenarioSource(entry)}");
+            if(activeGraphs.Count>0) _runtimeLoader.InstallAndDeployGraphs(paths,project,log);
+            else _runtimeLoader.ClearDeployedGraphs(paths);
         }
-
-        // If this project ONLY contains Runtime Mod Loader graphs or scenario descriptors, we're already done!
-        if (activeSources.Count == 0 && activeRules.Count == 0 && activeOverrides.Count == 0 && activeAdditives.Count == 0)
+        if(activeSources.Count==0 && !hasData)
         {
-            log($"Done! '{modFolderName}' is ready.");
+            DeployExtras();
             return;
         }
-
+        var saved = Path.Combine(paths.SavedModsRoot,modFolderName);
+        var modSourceDir = Path.Combine(paths.ModsRoot,modFolderName);
+        BuildFiles.RequireAvailable(saved,project);
+        if(!compiled) BuildFiles.RequireAvailable(modSourceDir,project);
+        foreach(var source in activeSources)
+            if(new[]{saved,modSourceDir}.Any(p=>Path.GetFullPath(source.LocalPath!).TrimEnd(Path.DirectorySeparatorChar)
+                .Equals(Path.GetFullPath(p),StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("A source cannot also be the output directory.");
+        using var transaction = new OutputTransaction();
         var containedIds = activeSources
             .SelectMany(s => new[] { s.ModName, s.WorkshopId ?? string.Empty })
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .ToList();
 
-        // If any compiled Workshop mods are in Base & Sources, stage a compiled combined payload cleanly.
-        if (activeSources.Any(s => s.Kind == SourceModKind.WorkshopCompiled))
+        if (compiled)
         {
-            if (activeRules.Count > 0 || activeOverrides.Count > 0)
-            {
-                log("NOTE: Compiled Workshop mods do not include raw .ndf source files; Layer 2 text rules/overrides only apply to Vanilla or Editable SDK bases.");
-            }
-            await BuildCompiledCombinedModAsync(paths, project, modFolderName, activeSources, containedIds, log, ct);
-            return;
+            await BuildCompiledCombinedModAsync(paths, project, modFolderName, activeSources, transaction, log, ct);
         }
-
-        // Otherwise, build through Eugen's SDK (Vanilla or merged Editable SDK source mods + Data Layer edits).
-        log($"Preparing SDK build for '{modFolderName}'...");
+        else
+        {
         var pythonExe = _python.Find(paths.ModsRoot, log);
-        var modSourceDir = Path.Combine(paths.ModsRoot, modFolderName);
-        var markerPath = Path.Combine(modSourceDir, MarkerFile);
-
-        if (Directory.Exists(modSourceDir) && !File.Exists(markerPath))
-        {
-            throw new InvalidOperationException(
-                $"A mod folder named '{modFolderName}' already exists in WARNO\\Mods and was not created by WARNO Studio. Rename your project to avoid overwriting it.");
-        }
-
+        var markerPath = Path.Combine(modSourceDir, BuildFiles.Marker);
+        transaction.Reserve(saved);
+        transaction.Reserve(modSourceDir, copy:true);
         if (!Directory.Exists(modSourceDir))
         {
             log("Running Eugen CreateNewMod.py...");
@@ -143,14 +186,14 @@ public sealed class ModBuilderService
                 throw new DirectoryNotFoundException($"WARNO SDK did not create {modSourceDir}.");
             }
 
-            await File.WriteAllTextAsync(markerPath, $"Created by WARNO Studio for project {project.Id}", ct);
+            await File.WriteAllTextAsync(markerPath, BuildFiles.Owner(project), ct);
         }
         else
         {
             // Conflict-free WARNO patch migration: if ModData\base.zip changed since this mod was created,
             // restore untouched pre-patch originals first (zero merge conflicts!), run UpdateMod.py,
             // and clear originals so fresh post-patch baselines are saved before re-applying the project's profile.
-            await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, log, ct);
+            await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, project.Sources.AutoMigrateOlderVersions, log, ct);
         }
 
         log("Restoring clean baseline files before re-applying profile rules...");
@@ -171,9 +214,18 @@ public sealed class ModBuilderService
         log("Running Eugen GenerateMod.py (this may take a few minutes)...");
         await RunSdkScriptAsync(pythonExe, paths, "GenerateMod.py", ["WARNO", modFolderName], modSourceDir, log, ct);
 
-        log("Activating mod in WARNO...");
-        _activator.ActivateMod(paths, modFolderName, log, containedIds);
-        log($"Done! '{modFolderName}' is built and active in WARNO.");
+        }
+        ct.ThrowIfCancellationRequested();
+        await File.WriteAllTextAsync(Path.Combine(saved,BuildFiles.Marker),BuildFiles.Owner(project),ct);
+        await File.WriteAllTextAsync(Path.Combine(saved,"warnostudio-input.sha256"),ModMaintenanceService.InputHash(project),ct);
+        if(activate)
+        {
+            DeployExtras();
+            log("Activating mod in WARNO...");
+            _activator.ActivateMod(paths, modFolderName, log, containedIds);
+        }
+        transaction.Commit();
+        log($"Done! '{modFolderName}' is built.");
     }
 
     private async Task BuildCompiledCombinedModAsync(
@@ -181,7 +233,7 @@ public sealed class ModBuilderService
         ModProject project,
         string modFolderName,
         IReadOnlyList<SourceModEntry> activeSources,
-        IReadOnlyList<string> containedIds,
+        OutputTransaction transaction,
         Action<string> log,
         CancellationToken ct)
     {
@@ -194,10 +246,7 @@ public sealed class ModBuilderService
         log($"Merge plan: {report.TotalFiles} files ({report.ConflictCount} priority conflicts resolved by order).");
 
         var outputDir = Path.Combine(paths.SavedModsRoot, modFolderName);
-        var stageDir = outputDir + ".warnostudio-staging";
-        var backupDir = outputDir + ".warnostudio-backup";
-
-        if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true);
+        var stageDir = outputDir + ".warnostudio-staging-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(stageDir);
 
         try
@@ -283,21 +332,12 @@ public sealed class ModBuilderService
             // Verify every staged EUG0/CNDF database before promoting!
             ModRebaserService.VerifyCompiledModIntegrity(stageDir, log);
 
-            // Atomic swap with rollback protection.
-            if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true);
-            if (Directory.Exists(outputDir)) Directory.Move(outputDir, backupDir);
+            ct.ThrowIfCancellationRequested();
+            transaction.Reserve(outputDir);
             Directory.Move(stageDir, outputDir);
-            if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true);
-
-            _activator.ActivateMod(paths, modFolderName, log, containedIds);
-            log($"Done! Combined mod '{modFolderName}' is staged and active in WARNO.");
         }
         catch
         {
-            if (!Directory.Exists(outputDir) && Directory.Exists(backupDir))
-            {
-                Directory.Move(backupDir, outputDir);
-            }
             if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true);
             throw;
         }
@@ -375,13 +415,15 @@ public sealed class ModBuilderService
 
             foreach (var delta in deltas)
             {
-                if (delta.Kind == DeltaKind.Deleted || delta.FullPath is null) continue;
+                var first=!writtenByMod.ContainsKey(delta.RelativePath);
 
                 var relNative = delta.RelativePath.Replace('/', Path.DirectorySeparatorChar);
                 var target = Path.Combine(modSourceDir, relNative);
                 var backup = Path.Combine(originalsDir, relNative);
 
-                if (File.Exists(target) && !File.Exists(backup))
+                if(first && !File.Exists(target) && delta.FullPath!=null)
+                    File.AppendAllLines(Path.Combine(modSourceDir,"warnostudio-added.txt"),[delta.RelativePath]);
+                if (first && File.Exists(target) && !File.Exists(backup))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
                     File.Copy(target, backup);
@@ -390,10 +432,11 @@ public sealed class ModBuilderService
                 if (!writtenByMod.TryGetValue(delta.RelativePath, out var primaryModName))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(delta.FullPath, target, overwrite: true);
+                    if(delta.FullPath==null) File.Delete(target);
+                    else File.Copy(delta.FullPath, target, overwrite: true);
                     writtenByMod[delta.RelativePath] = src.ModName;
                 }
-                else if (delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase) && File.Exists(backup))
+                else if (delta.FullPath!=null && File.Exists(target) && delta.Kind!=DeltaKind.Added && delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase) && File.Exists(backup))
                 {
                     var vanillaText = File.ReadAllText(backup);
                     var primaryText = File.ReadAllText(target);
@@ -406,21 +449,12 @@ public sealed class ModBuilderService
         }
     }
 
-    private string GetOrLoad(WarnoPaths paths, Dictionary<string, string> cache, string relativePath)
-    {
-        if (!cache.TryGetValue(relativePath, out var text))
-        {
-            text = _vanilla.ReadText(paths, relativePath);
-            cache[relativePath] = text;
-        }
-        return text;
-    }
-
     private static async Task UpgradeModIfGamePatchedAsync(
         string pythonExe,
         WarnoPaths paths,
         string modSourceDir,
         string modFolderName,
+        bool allowMigration,
         Action<string> log,
         CancellationToken ct)
     {
@@ -432,6 +466,7 @@ public sealed class ModBuilderService
         var modHash = SourceDeltaAnalyzer.Sha256File(modBase);
         if (currentHash.Equals(modHash, StringComparison.Ordinal)) return;
 
+        if (!allowMigration) throw new InvalidOperationException("SDK migration disabled. Update the project base first.");
         log("WARNO patch detected (base.zip changed): restoring clean originals to avoid UpdateMod conflicts...");
         RestoreOriginals(modSourceDir);
 
@@ -449,17 +484,16 @@ public sealed class ModBuilderService
         }
         else
         {
-            log("UpdateMod.py not found in SDK; recreating clean mod folder from latest WARNO...");
-            Directory.Delete(modSourceDir, recursive: true);
-            await RunSdkScriptAsync(pythonExe, paths, "CreateNewMod.py", [modFolderName], paths.ModsRoot, log, ct);
-            await File.WriteAllTextAsync(Path.Combine(modSourceDir, MarkerFile), "Recreated by WARNO Studio after WARNO patch", ct);
+            throw new FileNotFoundException("SDK migration requires UpdateMod.py. Existing project preserved.");
         }
     }
 
     private static void RestoreOriginals(string modSourceDir)
     {
         var originalsDir = Path.Combine(modSourceDir, OriginalsFolder);
-        if (!Directory.Exists(originalsDir)) return;
+        var added=Path.Combine(modSourceDir,"warnostudio-added.txt");
+        if (!Directory.Exists(originalsDir) && !File.Exists(added)) return;
+        Directory.CreateDirectory(originalsDir);
 
         foreach (var file in Directory.EnumerateFiles(originalsDir, "*", SearchOption.AllDirectories))
         {
@@ -467,6 +501,15 @@ public sealed class ModBuilderService
             var target = Path.Combine(modSourceDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
+        }
+        if(File.Exists(added))
+        {
+            foreach(var path in File.ReadAllLines(added))
+            {
+                File.Delete(BuildFiles.DataFile(modSourceDir,path));
+                File.Delete(BuildFiles.DataFile(originalsDir,path));
+            }
+            File.Delete(added);
         }
     }
 
@@ -493,46 +536,46 @@ public sealed class ModBuilderService
 
         foreach (var op in additives)
         {
-            var target = Path.Combine(modSourceDir, op.RelativeNdfPath.Replace('/', Path.DirectorySeparatorChar));
+            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(op.RelativeNdfPath));
             if (!File.Exists(target))
             {
-                log($"  Skipping additive op '{op.Kind}': mod does not contain '{op.RelativeNdfPath}'.");
-                continue;
+                throw new FileNotFoundException($"Missing additive target {op.RelativeNdfPath}.");
             }
 
-            EnsureBackup(op.RelativeNdfPath, target);
+            EnsureBackup(WarnoRulePresets.Canonical(op.RelativeNdfPath), target);
             var result = NdfPatcher.ApplyAdditive(File.ReadAllText(target), op);
-            File.WriteAllText(target, result.PatchedText);
+            if(result.Edits.Count==0) throw new InvalidDataException($"Missing or ambiguous target for {op.Kind}: {op.TargetOrTemplateObject}.");
+            if(result.Edits.Count>0) File.WriteAllText(target, result.PatchedText);
             totalEdits += result.Edits.Count;
             log($"  Additive '{op.Kind}' ({op.NewObjectName}{op.PropertyName}): {result.Edits.Count} edit(s) in {Path.GetFileName(target)}");
         }
 
         foreach (var rule in rules)
         {
-            var target = Path.Combine(modSourceDir, rule.RelativeNdfPath.Replace('/', Path.DirectorySeparatorChar));
+            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(rule.RelativeNdfPath));
             if (!File.Exists(target))
             {
                 throw new FileNotFoundException($"Mod does not contain '{rule.RelativeNdfPath}'.");
             }
 
-            EnsureBackup(rule.RelativeNdfPath, target);
+            EnsureBackup(WarnoRulePresets.Canonical(rule.RelativeNdfPath), target);
             var result = NdfPatcher.ApplyRule(File.ReadAllText(target), rule, manualLists);
-            File.WriteAllText(target, result.PatchedText);
+            if(result.Edits.Count>0) File.WriteAllText(target, result.PatchedText);
             totalEdits += result.Edits.Count;
             log($"  Rule '{rule.Name}': {result.Edits.Count} edit(s) in {Path.GetFileName(target)}");
         }
 
         foreach (var ov in overrides)
         {
-            var target = Path.Combine(modSourceDir, ov.RelativeNdfPath.Replace('/', Path.DirectorySeparatorChar));
+            var target = BuildFiles.DataFile(modSourceDir,WarnoRulePresets.Canonical(ov.RelativeNdfPath));
             if (!File.Exists(target))
             {
                 throw new FileNotFoundException($"Mod does not contain '{ov.RelativeNdfPath}'.");
             }
 
-            EnsureBackup(ov.RelativeNdfPath, target);
+            EnsureBackup(WarnoRulePresets.Canonical(ov.RelativeNdfPath), target);
             var result = NdfPatcher.ApplyOverride(File.ReadAllText(target), ov);
-            File.WriteAllText(target, result.PatchedText);
+            if(result.Edits.Count>0) File.WriteAllText(target, result.PatchedText);
             totalEdits += result.Edits.Count;
             log($"  Override '{ov.ObjectName}.{ov.PropertyPath}': {result.Edits.Count} edit(s)");
         }
@@ -573,7 +616,13 @@ public sealed class ModBuilderService
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
 
-        await proc.WaitForExitAsync(ct);
+        try { await proc.WaitForExitAsync(ct); }
+        catch(OperationCanceledException)
+        {
+            if (!proc.HasExited) proc.Kill(entireProcessTree:true);
+            await proc.WaitForExitAsync();
+            throw;
+        }
         if (proc.ExitCode != 0)
         {
             throw new InvalidOperationException($"WARNO SDK '{scriptName}' failed with exit code {proc.ExitCode}.");

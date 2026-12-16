@@ -43,10 +43,10 @@ public sealed class ModProject
 
     [JsonIgnore]
     public int TotalChangeCount =>
-        Sources.Entries.Count +
+        Sources.Entries.Count(s=>s.Enabled) +
         Data.SimpleRules.Count(r => r.Enabled) +
         Data.NdfOverrides.Count(o => o.Enabled) +
         Data.AdditiveOperations.Count(a => a.Enabled) +
         Scenarios.Entries.Count(s => s.Enabled) +
-        AiLogic.Graphs.Count(g => g.Enabled);
+        (AiLogic.Enabled ? AiLogic.Graphs.Count(g => g.Enabled) : 0);
 }

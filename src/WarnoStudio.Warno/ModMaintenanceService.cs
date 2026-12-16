@@ -32,6 +32,10 @@ public sealed class ModMaintenanceService
         return results;
     }
 
+    internal static string InputHash(ModProject project) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new {project.Name, project.Sources, project.Data, project.AiLogic, project.Scenarios})));
+
     public ModpackHealthStatus CheckOne(
         WarnoPaths paths,
         ModProject project,
@@ -55,6 +59,9 @@ public sealed class ModMaintenanceService
         }
 
         var reasons = new List<string>();
+        var hashFile=Path.Combine(savedDir,"warnostudio-input.sha256");
+        if(File.Exists(hashFile) && File.ReadAllText(hashFile)!=InputHash(project))
+            reasons.Add("Project settings changed since build.");
         var builtWriteUtc = File.GetLastWriteTimeUtc(savedConfigPath);
 
         // 1. Check built ModGenVersion vs installed WARNO revision
@@ -96,7 +103,9 @@ public sealed class ModMaintenanceService
                 ? File.GetLastWriteTimeUtc(srcConfig)
                 : Directory.GetLastWriteTimeUtc(src.LocalPath);
 
-            if (srcTime > builtWriteUtc.AddSeconds(2))
+            if (srcTime > builtWriteUtc.AddSeconds(2) ||
+                Directory.EnumerateFiles(src.LocalPath, "*", SearchOption.AllDirectories)
+                    .Any(f => File.GetLastWriteTimeUtc(f) > builtWriteUtc.AddSeconds(2)))
             {
                 reasons.Add($"Source mod '{src.ModName}' was updated after this build.");
             }
@@ -110,18 +119,23 @@ public sealed class ModMaintenanceService
         var modName = ModBuilderService.SanitizeModName(project.Name);
         var savedDir = Path.Combine(paths.SavedModsRoot, modName);
         var sourceDir = Path.Combine(paths.ModsRoot, modName);
-        var markerPath = Path.Combine(sourceDir, "warnostudio-project.txt");
+        var savedOwned = BuildFiles.Owned(savedDir, project);
+        var sourceOwned = BuildFiles.Owned(sourceDir, project);
+        if (!savedOwned && !sourceOwned)
+        {
+            log?.Invoke("Nothing removed. No matching project ownership markers.");
+            return;
+        }
+        if (savedOwned) _activator.DeactivateMod(paths, modName, log);
 
-        _activator.DeactivateMod(paths, modName, log);
-
-        if (Directory.Exists(savedDir))
+        if (savedOwned)
         {
             Directory.Delete(savedDir, recursive: true);
             log?.Invoke($"Removed built mod from {savedDir}");
         }
 
         // Only delete the WARNO\Mods folder if WARNO Studio created it.
-        if (Directory.Exists(sourceDir) && File.Exists(markerPath))
+        if (sourceOwned)
         {
             Directory.Delete(sourceDir, recursive: true);
             log?.Invoke($"Removed SDK source folder {sourceDir}");

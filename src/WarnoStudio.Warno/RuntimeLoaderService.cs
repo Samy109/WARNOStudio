@@ -33,6 +33,17 @@ public sealed class RuntimeLoaderService
     public static bool IsWarnoRunning() =>
         Process.GetProcessesByName("WARNO").Length > 0;
 
+    public void ClearDeployedGraphs(WarnoPaths paths)
+    {
+        var root=Path.Combine(paths.WarnoRoot,"wml");
+        var manifest=Path.Combine(root,"studio-graphs.txt");
+        if(!File.Exists(manifest)) return;
+        foreach(var name in File.ReadAllLines(manifest))
+            if(Path.GetFileName(name)==name && name.StartsWith("ws_") && name.EndsWith(".wmlgraph"))
+                File.Delete(Path.Combine(root,"graphs",name));
+        File.Delete(manifest);
+    }
+
     public void InstallAndDeployGraphs(
         WarnoPaths paths,
         ModProject project,
@@ -63,6 +74,12 @@ public sealed class RuntimeLoaderService
         Directory.CreateDirectory(modsDir);
         Directory.CreateDirectory(graphsDir);
 
+        var plugin=Path.Combine(modsDir,GraphsDll);
+        if(File.Exists(plugin) && !File.Exists(markerPath))
+            throw new InvalidOperationException("Existing graphs plugin is not owned by Studio.");
+        var enabled=project.AiLogic.Enabled ? project.AiLogic.Graphs.Where(g=>g.Enabled).ToList() : [];
+        var exports=enabled.ToDictionary(g=>$"ws_{Guid.ParseExact(project.Id,"N"):N}_{Guid.ParseExact(g.Id,"N"):N}.wmlgraph",
+            WmlGraphSerializer.Write,StringComparer.OrdinalIgnoreCase);
         File.Copy(Path.Combine(_bundledWmlDir, LoaderDll), loaderDest, overwrite: true);
         File.Copy(Path.Combine(_bundledWmlDir, GraphsDll), Path.Combine(modsDir, GraphsDll), overwrite: true);
 
@@ -75,25 +92,11 @@ public sealed class RuntimeLoaderService
 
         File.WriteAllText(markerPath, $"WARNO Mod Loader installed by WARNO Studio on {DateTimeOffset.Now:O}");
 
-        var enabledGraphs = project.AiLogic.Enabled
-            ? project.AiLogic.Graphs.Where(g => g.Enabled).ToList()
-            : [];
-
-        var prefix = $"ws_{project.Id[..Math.Min(8, project.Id.Length)]}_";
-        foreach (var old in Directory.EnumerateFiles(graphsDir, prefix + "*.wmlgraph"))
-        {
-            File.Delete(old);
-        }
-
-        foreach (var graph in enabledGraphs)
-        {
-            var fileName = $"{prefix}{Sanitize(graph.Name)}.wmlgraph";
-            var text = WmlGraphSerializer.Write(graph);
-            File.WriteAllText(Path.Combine(graphsDir, fileName), text);
-            log?.Invoke($"  Deployed .wmlgraph: {fileName} ({graph.Nodes.Count} nodes, {graph.Edges.Count} links)");
-        }
-
-        log?.Invoke($"Installed WarnoModLoader with {enabledGraphs.Count} active runtime graph(s).");
+        ClearDeployedGraphs(paths);
+        File.WriteAllLines(Path.Combine(wmlDir,"studio-graphs.txt"),exports.Keys);
+        foreach(var (fileName,text) in exports)
+            File.WriteAllText(Path.Combine(graphsDir,fileName),text);
+        log?.Invoke($"Deployed {exports.Count} runtime graphs.");
     }
 
     public bool Uninstall(WarnoPaths paths, Action<string>? log = null)
@@ -112,9 +115,11 @@ public sealed class RuntimeLoaderService
             return false;
         }
 
+        ClearDeployedGraphs(paths);
+        File.Delete(Path.Combine(paths.WarnoRoot,"wml","mods",GraphsDll));
         if (File.Exists(loaderPath)) File.Delete(loaderPath);
         File.Delete(markerPath);
-        log?.Invoke("Removed WarnoModLoader from WARNO. Your game is back to clean multiplayer state.");
+        log?.Invoke("Removed WarnoModLoader from WARNO.");
         return true;
     }
 

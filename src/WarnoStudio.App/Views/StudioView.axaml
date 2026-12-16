@@ -266,7 +266,7 @@
                               HorizontalAlignment="Stretch" />
 
                     <TextBlock Grid.Row="0" Grid.Column="4" Text="Target Filter (blank = all)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewRuleFilter}" Watermark="e.g. Tank, Reco, Abrams" />
+                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewRuleFilter}" Watermark="Factory:Tanks, Tag:Reco, Name:Abrams" />
                   </Grid>
 
                   <Grid ColumnDefinitions="1.4*,12,1*,12,0.8*,12,Auto" RowDefinitions="Auto,Auto">
@@ -501,8 +501,8 @@
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto">
                       <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                        <CheckBox Content="+ Cadavre &amp; ShowRoom" IsChecked="{Binding IncludeCadavreAndShowroom}" />
-                        <CheckBox Content="+ Sound &amp; Effects" IsChecked="{Binding IncludeSoundAndEffects}" />
+                        <ComboBox ItemsSource="{Binding CoalitionOptions}" SelectedItem="{Binding NewUnitCoalition}" />
+                        <TextBlock Text="Uses template visuals and sounds" VerticalAlignment="Center" />
                       </StackPanel>
                       <Button Grid.Column="1" Classes="primary" Content="+ Generate Entity Bundle" Command="{Binding CreateCompleteUnitCommand}" />
                     </Grid>
@@ -685,7 +685,7 @@
             <!-- Active Scenarios in Mod -->
             <Border Classes="card">
               <StackPanel Spacing="10">
-                <TextBlock Text="Scenarios Included in This Mod" FontSize="15" FontWeight="SemiBold" />
+                <TextBlock Text="Scenario sources (separate packaging required)" FontSize="15" FontWeight="SemiBold" />
                 <ItemsControl ItemsSource="{Binding Scenarios}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:ScenarioEntry">

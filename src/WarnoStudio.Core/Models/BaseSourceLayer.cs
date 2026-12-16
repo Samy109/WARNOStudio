@@ -17,12 +17,11 @@ public enum SourceModKind
     CombinedLocal
 }
 
-public sealed class SourceModEntry
+public sealed class SourceModEntry : ProjectEntry
 {
     public string ModName { get; set; } = string.Empty;
     public SourceModKind Kind { get; set; } = SourceModKind.WorkshopCompiled;
     public string? WorkshopId { get; set; }
     public string? LocalPath { get; set; }
     public int? ModGenVersion { get; set; }
-    public bool Enabled { get; set; } = true;
 }

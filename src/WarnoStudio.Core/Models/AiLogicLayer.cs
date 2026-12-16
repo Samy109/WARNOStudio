@@ -9,14 +9,24 @@ public sealed class AiLogicLayer
     public List<LogicGraph> Graphs { get; set; } = [];
 }
 
-public sealed class LogicGraph
+public sealed class LogicGraph : ProjectEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "New AI Rule";
     public string Summary { get; set; } = string.Empty;
-    public bool Enabled { get; set; } = true;
     public List<LogicNode> Nodes { get; set; } = [];
     public List<LogicEdge> Edges { get; set; } = [];
+
+    public bool Connect(LogicNode source,LogicNode target,string output="then",string input="exec")
+    {
+        if(source==target || !Nodes.Contains(source) || !Nodes.Contains(target) ||
+           source.Kind==LogicNodeKind.Value || target.Kind is LogicNodeKind.When or LogicNodeKind.Value ||
+           string.IsNullOrWhiteSpace(output) || string.IsNullOrWhiteSpace(input)) return false;
+        if(Edges.Any(e=>e.FromNodeId==source.Id && e.ToNodeId==target.Id &&
+            (e.FromPort=="out"?"then":e.FromPort)==output && (e.ToPort=="in"?"exec":e.ToPort)==input)) return false;
+        Edges.Add(new(){FromNodeId=source.Id,FromPort=output,ToNodeId=target.Id,ToPort=input});
+        return true;
+    }
 }
 
 public enum LogicNodeKind

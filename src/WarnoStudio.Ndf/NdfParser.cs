@@ -7,6 +7,9 @@ public sealed class NdfParser
 {
     private readonly List<NdfToken> _tokens;
     private int _pos;
+    private readonly List<int> lines=[0];
+    private int Offset(NdfToken t)=>lines[t.Line-1]+t.Column-1;
+    private int End=>Offset(_tokens[_pos-1])+_tokens[_pos-1].Text.Length;
 
     private NdfParser(List<NdfToken> tokens)
     {
@@ -17,6 +20,7 @@ public sealed class NdfParser
     {
         var tokens = new NdfTokenizer(source).Tokenize();
         var parser = new NdfParser(tokens);
+        for(int i=0;i<source.Length;i++) if(source[i]=='\n') parser.lines.Add(i+1);
         return parser.ParseDocument();
     }
 
@@ -36,9 +40,13 @@ public sealed class NdfParser
 
         while (Current.Kind != NdfTokenKind.EndOfFile)
         {
+            var header=Current;
             var obj = TryParseTopLevelObject();
             if (obj is not null)
             {
+                obj.Start=Offset(header);
+                obj.Line=header.Line;
+                obj.End=End;
                 doc.Objects.Add(obj);
             }
             else
@@ -81,16 +89,19 @@ public sealed class NdfParser
             Peek(1).Text.Equals("is", StringComparison.OrdinalIgnoreCase) &&
             Peek(2).Kind == NdfTokenKind.Identifier)
         {
+            var nameStart=Offset(Current);
             var name = Advance().Text;
             Advance(); // 'is'
             var typeName = Advance().Text;
             if (Current.Kind == NdfTokenKind.LParen)
             {
-                return ParseObjectBody(visibility, name, typeName);
+                var body=ParseObjectBody(visibility,name,typeName);
+                body.NameStart=nameStart;
+                return body;
             }
 
             // Simple alias / scalar assignment like `export Foo is Bar`
-            var obj = new NdfObject { Visibility = visibility, Name = name, TypeName = typeName };
+            var obj = new NdfObject { IsAlias=true, NameStart=nameStart, Visibility = visibility, Name = name, TypeName = typeName };
             return obj;
         }
 
@@ -113,10 +124,11 @@ public sealed class NdfParser
         {
             if (Current.Kind == NdfTokenKind.Identifier && Peek(1).Kind == NdfTokenKind.Equals)
             {
+                var start=Offset(Current);
                 var propName = Advance().Text;
                 Advance(); // '='
                 var value = ParseValue();
-                obj.Properties.Add(new NdfProperty { Name = propName, Value = value });
+                obj.Properties.Add(new NdfProperty { Start=start, Name = propName, Value = value });
             }
             else
             {
@@ -126,11 +138,21 @@ public sealed class NdfParser
             Match(NdfTokenKind.Comma);
         }
 
-        Match(NdfTokenKind.RParen);
+        if (!Match(NdfTokenKind.RParen)) throw new InvalidDataException($"Unclosed {name} at line {Current.Line}.");
         return obj;
     }
 
     private NdfValue ParseValue()
+    {
+        var first=Current;
+        var value=ParseExpression();
+        value.Start=Offset(first);
+        value.End=End;
+        value.Line=first.Line;
+        return value;
+    }
+
+    private NdfValue ParseExpression()
     {
         var left = ParsePrimaryValue();
 
@@ -151,6 +173,7 @@ public sealed class NdfParser
 
     private NdfValue ParsePrimaryValue()
     {
+        if(Current.Kind==NdfTokenKind.EndOfFile) throw new InvalidDataException($"Missing value at line {Current.Line}.");
         if (Current.Kind == NdfTokenKind.Identifier &&
             Current.Text.Equals("MAP", StringComparison.OrdinalIgnoreCase) &&
             Peek(1).Kind == NdfTokenKind.LBracket)

@@ -159,8 +159,8 @@ public sealed class NodeCanvasControl : Control
 
             // Input (left) and Output (right) port circles
             var portStroke = new Pen(Brushes.White, 1.2);
-            context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetInputPort(node), 5.5, 5.5);
-            context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetOutputPort(node), 5.5, 5.5);
+            if(node.Kind is LogicNodeKind.Do or LogicNodeKind.If) context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetInputPort(node), 5.5, 5.5);
+            if(node.Kind!=LogicNodeKind.Value) context.DrawEllipse(new SolidColorBrush(accent), portStroke, GetOutputPort(node), 5.5, 5.5);
         }
     }
 
@@ -193,7 +193,7 @@ public sealed class NodeCanvasControl : Control
         for (var i = graph.Nodes.Count - 1; i >= 0; i--)
         {
             var node = graph.Nodes[i];
-            if (Distance(pt, GetOutputPort(node)) <= PortHitRadius)
+            if (node.Kind!=LogicNodeKind.Value && Distance(pt, GetOutputPort(node)) <= PortHitRadius)
             {
                 SelectedNode = node;
                 _wiringFromNode = node;
@@ -264,17 +264,7 @@ public sealed class NodeCanvasControl : Control
                                new Rect(target.X, target.Y, NodeWidth, NodeHeight).Contains(pt);
                 if (!hitInput) continue;
 
-                var exists = Graph.Edges.Any(edge => edge.FromNodeId == source.Id && edge.ToNodeId == target.Id);
-                if (!exists)
-                {
-                    Graph.Edges.Add(new LogicEdge
-                    {
-                        FromNodeId = source.Id,
-                        FromPort = "then",
-                        ToNodeId = target.Id,
-                        ToPort = "exec"
-                    });
-                }
+                Graph.Connect(source,target);
                 break;
             }
 

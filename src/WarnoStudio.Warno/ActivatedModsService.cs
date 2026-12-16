@@ -135,11 +135,17 @@ public sealed partial class ActivatedModsService
                 var comment = m.Groups[3].Success ? m.Groups[3].Value : DefaultComment;
                 return $"{m.Groups[1].Value} {joined}{comment}";
             }, 1);
-            File.WriteAllText(configPath, updated);
+            content=updated;
         }
         else
         {
-            File.AppendAllText(configPath, $"\r\nActivatedMods = {joined}{DefaultComment}\r\n");
+            var section=Regex.Match(content,@"(?im)^\[General\][ \t]*\r?$");
+            var line=$"ActivatedMods = {joined}{DefaultComment}";
+            content=section.Success ? content.Insert(section.Index+section.Length-(section.Value.EndsWith('\r')?1:0),"\r\n"+line)
+                : content+$"\r\n[General]\r\n{line}\r\n";
         }
+        var temp=configPath+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try { File.WriteAllText(temp,content); File.Move(temp,configPath,true); }
+        finally { File.Delete(temp); }
     }
 }

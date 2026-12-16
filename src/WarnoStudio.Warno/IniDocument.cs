@@ -59,7 +59,7 @@ public sealed class IniDocument
             : null;
 
     public int GetInt(string section, string key, int fallback = 0) =>
-        int.TryParse(Get(section, key), out var parsed) ? parsed : fallback;
+        int.TryParse(Get(section, key)?.Split(';')[0], out var parsed) ? parsed : fallback;
 
     public IReadOnlyDictionary<string, string> GetSection(string section) =>
         _sections.TryGetValue(section, out var map)

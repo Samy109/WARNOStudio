@@ -21,7 +21,7 @@ public static class WmlGraphSerializer
         foreach (var node in graph.Nodes)
         {
             var numId = nextId++;
-            idMap[node.Id] = numId;
+            if(!idMap.TryAdd(node.Id,numId)) throw new InvalidDataException("Duplicate node ID.");
 
             var typeId = node.TypeKey.StartsWith("hook:", StringComparison.OrdinalIgnoreCase)
                 ? "event_" + node.TypeKey[5..]
@@ -45,7 +45,7 @@ public static class WmlGraphSerializer
             if (!idMap.TryGetValue(edge.FromNodeId, out var fromId) ||
                 !idMap.TryGetValue(edge.ToNodeId, out var toId))
             {
-                continue;
+                throw new InvalidDataException("Dangling graph link.");
             }
 
             var outPort = string.IsNullOrWhiteSpace(edge.FromPort) || edge.FromPort == "out" ? "then" : edge.FromPort;
@@ -70,6 +70,7 @@ public static class WmlGraphSerializer
         var graph = new LogicGraph { Enabled = true };
         var numToNodeId = new Dictionary<int, string>();
         var sawHeader = false;
+        var links=new List<(int From,string Output,int To,string Input)>();
 
         foreach (var rawLine in content.Replace("\uFEFF", string.Empty).Split('\n'))
         {
@@ -104,19 +105,20 @@ public static class WmlGraphSerializer
                         Kind = GuessKind(typeId)
                     };
 
+                    bool layoutX=false,layoutY=false;
                     for (var i = 3; i < words.Count; i++)
                     {
                         var eq = words[i].IndexOf('=');
                         if (eq <= 0) continue;
                         var k = words[i][..eq];
                         var v = words[i][(eq + 1)..];
-                        if (k == "x" && double.TryParse(v, CultureInfo.InvariantCulture, out var x)) node.X = x;
-                        else if (k == "y" && double.TryParse(v, CultureInfo.InvariantCulture, out var y)) node.Y = y;
+                        if (!layoutX && k == "x" && double.TryParse(v, CultureInfo.InvariantCulture, out var x)) { node.X = x; layoutX=true; }
+                        else if (!layoutY && k == "y" && double.TryParse(v, CultureInfo.InvariantCulture, out var y)) { node.Y = y; layoutY=true; }
                         else node.Parameters[k] = v;
                     }
 
                     graph.Nodes.Add(node);
-                    numToNodeId[numId] = node.Id;
+                    if(!numToNodeId.TryAdd(numId,node.Id)) throw new InvalidDataException("Duplicate graph node ID.");
                     break;
                 }
 
@@ -124,17 +126,7 @@ public static class WmlGraphSerializer
                                  int.TryParse(words[1], out var fromNum) &&
                                  int.TryParse(words[3], out var toNum):
                 {
-                    if (numToNodeId.TryGetValue(fromNum, out var fromId) &&
-                        numToNodeId.TryGetValue(toNum, out var toId))
-                    {
-                        graph.Edges.Add(new LogicEdge
-                        {
-                            FromNodeId = fromId,
-                            FromPort = words[2],
-                            ToNodeId = toId,
-                            ToPort = words[4]
-                        });
-                    }
+                    links.Add((fromNum,words[2],toNum,words[4]));
                     break;
                 }
             }
@@ -145,6 +137,12 @@ public static class WmlGraphSerializer
             throw new InvalidDataException("Missing 'wmlgraph 1' header.");
         }
 
+        foreach(var link in links)
+        {
+            if(!numToNodeId.TryGetValue(link.From,out var from) || !numToNodeId.TryGetValue(link.To,out var to))
+                throw new InvalidDataException("Dangling graph link.");
+            graph.Edges.Add(new(){FromNodeId=from,ToNodeId=to,FromPort=link.Output,ToPort=link.Input});
+        }
         return graph;
     }
 

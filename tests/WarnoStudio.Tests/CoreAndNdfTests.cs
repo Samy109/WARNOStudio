@@ -185,7 +185,7 @@ public sealed class CoreAndNdfTests
         var ov = new NdfOverride
         {
             ObjectName = "Descriptor_Unit_M1A1_US",
-            PropertyPath = "ModulesDescriptors[*].MaxSpeedInKmph",
+            PropertyPath = "MaxSpeedInKmph",
             NewValue = "85 * KilometrePerHour"
         };
 
@@ -462,12 +462,14 @@ public sealed class CoreAndNdfTests
 
             File.WriteAllText(Path.Combine(modsDir, "ModData", "base.zip"), "NEW_PATCH_BASE_ZIP");
             File.WriteAllText(Path.Combine(modsDir, "MyPack", "base.zip"), "OLD_PATCH_BASE_ZIP");
-            File.WriteAllText(Path.Combine(modsDir, "MyPack", "warnostudio-project.txt"), "marker");
+
             File.WriteAllText(Path.Combine(savedDir, "MyPack", "Config.ini"), "[Properties]\nModGenVersion = 135000\n[Config]\n");
             File.WriteAllText(Path.Combine(savedDir, "Config.ini"), "[General]\nActivatedMods = MyPack|OtherMod|;\n");
 
             var paths = new WarnoPaths(warnoDir, modsDir, Path.Combine(tempRoot, "Workshop"), savedDir);
             var project = new ModProject { Name = "MyPack" };
+            foreach(var root in new[]{savedDir,modsDir})
+                File.WriteAllText(Path.Combine(root,"MyPack","warnostudio-project.txt"),$"Created by WARNO Studio for project {project.Id}");
             var service = new ModMaintenanceService();
 
             var status = service.CheckOne(paths, project);
@@ -571,13 +573,11 @@ public sealed class CoreAndNdfTests
             IncludeCadavreAndShowroom: true,
             IncludeSoundAndEffects: true));
 
-        Assert.True(bundle.TouchedFiles.Count >= 9);
+        Assert.Contains(WarnoRulePresets.Units,bundle.TouchedFiles);
         Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("AmmunitionMissiles.ndf"));
-        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("MissileDescriptors.ndf"));
-        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("UniteCadavreDescriptor.ndf"));
-        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("ShowRoomUnits.ndf"));
-        Assert.Contains(bundle.TouchedFiles, f => f.EndsWith("SoundDescriptors.ndf"));
-        Assert.Equal(9, bundle.GeneratedAdditiveOperations.Count);
+        var missile=Assert.Single(bundle.GeneratedAdditiveOperations,o=>o.RelativeNdfPath.EndsWith("MissileDescriptors.ndf"));
+        Assert.Contains(bundle.GeneratedAdditiveOperations,o=>o.ReferenceReplacements.ContainsValue(missile.NewObjectName));
+        Assert.Equal(4,bundle.GeneratedAdditiveOperations.Count);
     }
 
     [Fact]

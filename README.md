@@ -16,7 +16,7 @@ Instead of five disconnected tools with separate outputs, **WARNO Studio** is bu
 
 ## Download & Quick Start
 
-1. Download `WARNO-Studio-v1.0.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
+1. Download `WARNO-Studio-v1.1.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
 2. Extract anywhere and run `WarnoStudio.App.exe`.
 3. WARNO Studio automatically detects your Steam WARNO installation and installed Workshop / local SDK mods (or you can point it to any custom WARNO folder with **Set Folder**).
 4. Click **+ New Mod Project** to start from Vanilla, or **Quick Combine** to layer existing mods immediately.
@@ -57,7 +57,7 @@ Start from Vanilla WARNO or stack multiple installed mods in priority order (top
 
 Author custom balance rules without touching raw NDF syntax, or load a 1-click preset and customize it.
 
-- Target any WARNO `.ndf` file (`UniteDescriptor.ndf`, `Ammunition.ndf`, `AmmunitionMissiles.ndf`, `WeaponDescriptor.ndf`, `BuildingDescriptors.ndf`).
+- Target any WARNO `.ndf` file (`TacticalUnits.ndf`, `Ammunition.ndf`, `AmmunitionMissiles.ndf`, `WeaponDescriptor.ndf`, `BuildingDescriptors.ndf`, or any of the 4,900+ NDF files in WARNO's `base.zip`).
 - Filter by unit tag/name (e.g. `Tank`, `Reco`, `Abrams`), target a hand-picked **Manual List** (`List:NATO Heavy Tanks`), or leave blank to edit every object in mass.
 - **Import Profile / Export Profile** (`.warnorules.json`) with native Windows file dialogs to share or reuse rule sets across projects.
 - **Preview Against WARNO** reads your installed `Mods\ModData\base.zip` and shows exact `OldValue → NewValue` diffs across every matched object before building.

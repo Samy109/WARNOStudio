@@ -16,7 +16,7 @@ public sealed class ManualObjectList
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Custom Unit Group";
-    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public string RelativeNdfPath { get; set; } = WarnoRulePresets.Units;
     public List<string> ObjectNames { get; set; } = [];
 }
 
@@ -27,17 +27,17 @@ public enum AdditiveOperationKind
     AppendListElement
 }
 
-public sealed class AdditiveOperation
+public sealed class AdditiveOperation : ProjectEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public AdditiveOperationKind Kind { get; set; } = AdditiveOperationKind.CloneObjectFromTemplate;
-    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public string RelativeNdfPath { get; set; } = WarnoRulePresets.Units;
     public string TargetOrTemplateObject { get; set; } = string.Empty;
     public string NewObjectName { get; set; } = string.Empty;
     public string PropertyName { get; set; } = string.Empty;
     public string ValueOrElement { get; set; } = string.Empty;
+    public Dictionary<string,string> ReferenceReplacements { get; set; } = new();
     public string? GeneratedGuid { get; set; }
-    public bool Enabled { get; set; } = true;
 }
 
 public enum RuleOperation
@@ -48,28 +48,26 @@ public enum RuleOperation
     Set
 }
 
-public sealed class BalanceRule
+public sealed class BalanceRule : ProjectEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "New Balance Rule";
     public string Category { get; set; } = "Units";
-    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public string RelativeNdfPath { get; set; } = WarnoRulePresets.Units;
     public string TargetFilter { get; set; } = string.Empty;
     public string PropertyPath { get; set; } = "MaxPhysicalDamages";
     public RuleOperation Operation { get; set; } = RuleOperation.PercentChange;
     public double Value { get; set; } = 20.0;
-    public bool Enabled { get; set; } = true;
 }
 
-public sealed class NdfOverride
+public sealed class NdfOverride : ProjectEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string RelativeNdfPath { get; set; } = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf";
+    public string RelativeNdfPath { get; set; } = WarnoRulePresets.Units;
     public string ObjectName { get; set; } = string.Empty;
     public string PropertyPath { get; set; } = string.Empty;
     public string NewValue { get; set; } = string.Empty;
     public string? OriginalValue { get; set; }
-    public bool Enabled { get; set; } = true;
 }
 
 public sealed record RuleEditPreview(
@@ -83,9 +81,16 @@ public sealed record RuleEditPreview(
 
 public static class WarnoRulePresets
 {
+    public const string Units="GameData/Generated/Gameplay/TacticalUnits.ndf";
+    public static string Canonical(string path)
+    {
+        var normalized=path.Replace('\\','/');
+        return normalized.Equals("GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",StringComparison.OrdinalIgnoreCase)
+            ? Units : normalized;
+    }
     public static IReadOnlyList<string> CommonNdfFiles { get; } =
     [
-        "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
+        WarnoRulePresets.Units,
         "GameData/Generated/Gameplay/Gfx/Ammunition.ndf",
         "GameData/Generated/Gameplay/Gfx/AmmunitionMissiles.ndf",
         "GameData/Generated/Gameplay/Gfx/WeaponDescriptor.ndf",
@@ -98,8 +103,8 @@ public static class WarnoRulePresets
         {
             Name = "Tank Health +25%",
             Category = "Units",
-            RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
-            TargetFilter = "Tank",
+            RelativeNdfPath = WarnoRulePresets.Units,
+            TargetFilter = "Factory:Tanks",
             PropertyPath = "MaxPhysicalDamages",
             Operation = RuleOperation.PercentChange,
             Value = 25
@@ -108,8 +113,8 @@ public static class WarnoRulePresets
         {
             Name = "Faster Recon (+20% Speed)",
             Category = "Units",
-            RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
-            TargetFilter = "Reco",
+            RelativeNdfPath = WarnoRulePresets.Units,
+            TargetFilter = "Factory:Recons",
             PropertyPath = "MaxSpeedInKmph",
             Operation = RuleOperation.PercentChange,
             Value = 20
@@ -120,7 +125,7 @@ public static class WarnoRulePresets
             Category = "Weapons",
             RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/Ammunition.ndf",
             TargetFilter = string.Empty,
-            PropertyPath = "PorteeMaximale",
+            PropertyPath = "MaximumRangeGRU",
             Operation = RuleOperation.PercentChange,
             Value = 15
         },
@@ -128,7 +133,7 @@ public static class WarnoRulePresets
         {
             Name = "Cheaper Units (-20% Cost)",
             Category = "Economy",
-            RelativeNdfPath = "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf",
+            RelativeNdfPath = WarnoRulePresets.Units,
             TargetFilter = string.Empty,
             PropertyPath = "Resource_CommandPoints",
             Operation = RuleOperation.PercentChange,

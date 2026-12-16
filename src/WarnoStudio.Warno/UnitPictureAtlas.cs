@@ -46,33 +46,45 @@ public sealed partial class UnitPictureAtlas
             .OrderBy(x => x.Rev)
             .Select(x => x.Dir);
 
-        foreach (var dir in ordered)
+        var pages=new Dictionary<string,(EdatArchive Archive,EdatEntry Entry)>(StringComparer.OrdinalIgnoreCase);
+        var tables=new List<(EdatArchive Archive,EdatEntry Entry)>();
+        foreach(var dir in ordered)
+        foreach(var file in Directory.EnumerateFiles(dir).Where(f=>ZzArchiveRegex().IsMatch(Path.GetFileName(f))))
         {
-            var archives = new List<EdatArchive>();
-            foreach (var file in Directory.EnumerateFiles(dir))
+            try
             {
-                if (!ZzArchiveRegex().IsMatch(Path.GetFileName(file))) continue;
-                try { archives.Add(new EdatArchive(file)); } catch { }
-            }
-
-            foreach (var archive in archives)
-            {
-                foreach (var entry in archive.Entries.Values)
+                var archive=new EdatArchive(file);
+                foreach(var entry in archive.Entries.Values.Where(e=>e.Path.Contains("UnitIcons-",StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (!entry.Path.Contains("UnitIcons-", StringComparison.OrdinalIgnoreCase) ||
-                        !entry.Path.EndsWith(".tgv", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    // Index standalone icon .tgv entries directly by stem name
-                    var stem = Path.GetFileNameWithoutExtension(entry.Path);
-                    if (!string.IsNullOrEmpty(stem))
-                    {
-                        atlas._icons[stem] = new AtlasIcon(archive, entry, 0f, 0f, 1f, 1f);
-                    }
+                    if(entry.Path.EndsWith(".tgv",StringComparison.OrdinalIgnoreCase)) pages[entry.Path.Replace('\\','/')]=(archive,entry);
+                    if(entry.Path.EndsWith(".atlas",StringComparison.OrdinalIgnoreCase)) tables.Add((archive,entry));
                 }
             }
+            catch(IOException) { }
+            catch(InvalidDataException) { }
+        }
+        foreach(var (archive,entry) in tables)
+        {
+            try
+            {
+                var table=new DescriptorTable(archive.ReadEntry(entry));
+                var containers=new Dictionary<int,string>();
+                foreach(var row in table.Read("TTextureSmallContainer","TTextureSmall"))
+                {
+                    if(row.Type=="TTextureSmallContainer")
+                    {
+                        var file=table.Text(row.Integer("TextureFileName"));
+                        if(file!=null) containers[row.Index]=Path.ChangeExtension(file.Replace("ZZ:/","").Replace('\\','/'),".tgv");
+                        continue;
+                    }
+                    var match=UnitIconPathRegex().Match(table.Text(row.Integer("TexturePartFileName"))??"");
+                    if(!match.Success || !row.Values.TryGetValue("Container",out var reference) || reference.Length!=3 ||
+                        !containers.TryGetValue(reference[1],out var path) || !pages.TryGetValue(path,out var page)) continue;
+                    atlas._icons[match.Groups[1].Value]=new(page.Archive,page.Entry,row.Coordinate("MinUV",0),
+                        row.Coordinate("MinUV",1),row.Coordinate("MaxUV",0),row.Coordinate("MaxUV",1));
+                }
+            }
+            catch(InvalidDataException) { }
         }
 
         return atlas;
@@ -105,7 +117,7 @@ public sealed partial class UnitPictureAtlas
         {
             var rawTgv = icon.Archive.ReadEntry(icon.Page);
             page = DecodeTgv(rawTgv);
-            if (_pageCache.Count > 4) _pageCache.Clear();
+            if (_pageCache.Count >= 2) _pageCache.Clear();
             _pageCache[pageKey] = page;
         }
 

@@ -87,7 +87,7 @@ public static class NdfBinaryContainer
     private static Dictionary<string, NdfBinaryChunk> ParseToc(byte[] logical, long tocOffset)
     {
         var chunks = new Dictionary<string, NdfBinaryChunk>(StringComparer.OrdinalIgnoreCase);
-        if (tocOffset < HeaderSize || tocOffset + 12 > logical.Length) return chunks;
+        if (tocOffset < HeaderSize || tocOffset > logical.Length - 8) throw new InvalidDataException("Invalid TOC offset.");
 
         var pos = (int)tocOffset;
         // TOC starts with 'TOC0' + u32 count
@@ -96,16 +96,19 @@ public static class NdfBinaryContainer
         {
             var count = BinaryPrimitives.ReadInt32LittleEndian(logical.AsSpan(pos + 4, 4));
             pos += 8;
-            for (var i = 0; i < count && pos + 24 <= logical.Length; i++)
+            if(count<0 || count>(logical.Length-pos)/24) throw new InvalidDataException("Truncated TOC.");
+            for (var i = 0; i < count; i++)
             {
                 var tag = Encoding.ASCII.GetString(logical, pos, 4).TrimEnd('\0');
                 var offset = BinaryPrimitives.ReadInt64LittleEndian(logical.AsSpan(pos + 8, 8));
                 var size = BinaryPrimitives.ReadInt64LittleEndian(logical.AsSpan(pos + 16, 8));
-                chunks[tag] = new NdfBinaryChunk(tag, offset, size);
+                if(offset<HeaderSize || size<0 || offset>logical.Length-size || !chunks.TryAdd(tag,new(tag,offset,size)))
+                    throw new InvalidDataException($"Invalid chunk {tag}.");
                 pos += 24;
             }
         }
 
+        else throw new InvalidDataException("Missing TOC.");
         return chunks;
     }
 

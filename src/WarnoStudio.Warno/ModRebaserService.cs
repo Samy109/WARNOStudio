@@ -26,10 +26,7 @@ public sealed class ModRebaserService
             if (installed > 0 && src.ModGenVersion is not null && src.ModGenVersion > 0 && src.ModGenVersion != installed)
             {
                 outdated.Add(src.ModName);
-                var oldDat = FindVanillaNdfArchive(paths.WarnoRoot, src.ModGenVersion.Value);
-                notes.Add(oldDat is not null
-                    ? $"'{src.ModName}' (rev {src.ModGenVersion}) will be rebased against vanilla rev {src.ModGenVersion} → {installed} (historical archive found)."
-                    : $"'{src.ModName}' (rev {src.ModGenVersion}) targets an older WARNO revision ({installed} installed); combined manifest will be stamped with current fingerprints.");
+                notes.Add($"Update {src.ModName} from revision {src.ModGenVersion} to {installed} before combining.");
             }
         }
 
@@ -79,7 +76,7 @@ public sealed class ModRebaserService
         foreach (var file in Directory.EnumerateFiles(modOutputDir, "*.ndfbin", SearchOption.AllDirectories))
         {
             var bytes = File.ReadAllBytes(file);
-            if (!NdfBinaryContainer.IsBinaryNdf(bytes)) continue;
+            if (!NdfBinaryContainer.IsBinaryNdf(bytes)) throw new InvalidDataException($"Invalid compiled database {file}.");
 
             // Decompress & parse TOC to prove container integrity before activation
             var dec = NdfBinaryContainer.Decompress(bytes);

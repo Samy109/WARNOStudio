@@ -70,6 +70,7 @@ public sealed partial class HomeViewModel : ObservableObject
         {
             Projects.Add(project);
         }
+        if(_projectStore.LoadErrors.Count>0) LibraryNotice=string.Join(Environment.NewLine,_projectStore.LoadErrors);
     }
 
     [RelayCommand]
@@ -115,6 +116,8 @@ public sealed partial class HomeViewModel : ObservableObject
         catch (Exception ex)
         {
             IsWarnoDetected = false;
+            DetectedPaths=null;
+            InstalledMods.Clear();
             WarnoStatusTitle = "Invalid WARNO folder";
             WarnoPathSummary = ex.Message;
         }
@@ -212,6 +215,7 @@ public sealed partial class HomeViewModel : ObservableObject
         var updated = 0;
         var failed = 0;
         var targets = OutdatedModpacks.ToList();
+        var log=new List<string>();
 
         try
         {
@@ -220,20 +224,23 @@ public sealed partial class HomeViewModel : ObservableObject
                 LibraryNotice = $"Updating '{status.Project.Name}' (conflict-free baseline + profile re-apply)...";
                 try
                 {
-                    await _builder.BuildAndActivateAsync(DetectedPaths, status.Project, _ => { });
+                    await _builder.BuildAndActivateAsync(DetectedPaths, status.Project, log.Add, activate:false);
                     updated++;
                 }
                 catch (Exception ex)
                 {
                     failed++;
+                    log.Add($"{status.Project.Name}: {ex.Message}");
                     LibraryNotice = $"Failed updating '{status.Project.Name}': {ex.Message}";
                 }
             }
 
             FindOutdatedModpacks();
+            var logPath=Path.Combine(Path.GetTempPath(),$"WarnoStudio-update-{Guid.NewGuid():N}.log");
+            await File.WriteAllLinesAsync(logPath,log);
             LibraryNotice = failed == 0
                 ? $"Updated {updated} outdated modpack(s) cleanly."
-                : $"Updated {updated} modpack(s); {failed} failed (open in Studio to inspect build log).";
+                : $"Updated {updated} modpack(s); {failed} failed. Log: {logPath}";
         }
         finally
         {

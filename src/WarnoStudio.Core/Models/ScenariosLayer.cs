@@ -21,7 +21,7 @@ public sealed class ScenarioZoneOverride
     public int Points { get; set; } = 1;
 }
 
-public sealed class ScenarioEntry
+public sealed class ScenarioEntry : ProjectEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string SourceScenarioName { get; set; } = string.Empty;
@@ -31,5 +31,4 @@ public sealed class ScenarioEntry
     public int PlayerSlots { get; set; } = 4;
     public double ZonePointScalePercent { get; set; } = 100.0;
     public List<ScenarioZoneOverride> Zones { get; set; } = [];
-    public bool Enabled { get; set; } = true;
 }

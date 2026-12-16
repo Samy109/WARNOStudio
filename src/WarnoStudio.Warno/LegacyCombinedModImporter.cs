@@ -88,7 +88,7 @@ public sealed class LegacyCombinedModImporter
             foreach (var item in sourcesEl.EnumerateArray())
             {
                 var name = item.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
-                var workshopId = item.TryGetProperty("workshopId", out var w) ? w.GetString() : null;
+                var workshopId = item.TryGetProperty("workshopId", out var w) ? w.ToString() : null;
                 var rootPath = item.TryGetProperty("rootPath", out var r) ? r.GetString() : null;
 
                 // Resolve against currently installed mods (by Workshop ID first, then by name for re-published mods!)
@@ -126,7 +126,7 @@ public sealed class LegacyCombinedModImporter
         }
         catch
         {
-            // Ignore unreadable legacy state files.
+            resolved.Clear();
         }
 
         return resolved;

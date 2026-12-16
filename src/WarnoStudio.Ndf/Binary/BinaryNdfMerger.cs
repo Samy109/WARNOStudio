@@ -88,6 +88,11 @@ public static class BinaryNdfInspector
         var secChanged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var differing = new List<string>();
 
+        foreach(var tag in pri.Chunks.Keys.Union(sec.Chunks.Keys).Except(shared))
+        {
+            differing.Add(tag);
+            notes.Add($"Chunk {tag} is missing in one input. Keeping the primary layout.");
+        }
         foreach (var tag in shared)
         {
             var pSpan = GetChunkSpan(pri, tag);
@@ -106,7 +111,7 @@ public static class BinaryNdfInspector
         }
 
         // If we have vanilla and only secondary changed a chunk that primary left at vanilla (and same size), patch it in!
-        if (van is not null && secChanged.Count > 0)
+        if (van is not null && secChanged.Count > 0 && shared.Count==pri.Chunks.Count && shared.Count==sec.Chunks.Count)
         {
             var nonConflictingFromSec = secChanged.Where(t => !priChanged.Contains(t)).ToList();
             if (nonConflictingFromSec.Count > 0)

@@ -75,8 +75,7 @@ public sealed class MergePlannerService
                 var deltas = _deltaAnalyzer.Analyze(src.LocalPath, ct);
                 foreach (var delta in deltas)
                 {
-                    if (delta.Kind == DeltaKind.Deleted || delta.FullPath is null) continue;
-                    AddCandidate(fileMap, delta.RelativePath, src.ModName, delta.FullPath, src.Kind);
+                    AddCandidate(fileMap, delta.RelativePath, src.ModName, delta.FullPath??"", src.Kind);
                 }
             }
             else
@@ -105,6 +104,14 @@ public sealed class MergePlannerService
             var winner = candidates[0];
             var modNames = candidates.Select(c => c.ModName).ToList();
 
+            if(candidates.Any(c=>c.FullPath==""))
+            {
+                bool conflict=candidates.Any(c=>c.FullPath!="");
+                if(conflict) conflicts++;
+                decisions.Add(new(relPath,conflict?MergeDecisionKind.PriorityConflict:MergeDecisionKind.SingleSource,
+                    winner.ModName,modNames,winner.FullPath==""?"Delete file":"Keep file over lower-priority deletion"));
+                continue;
+            }
             if (candidates.Count == 1)
             {
                 decisions.Add(new FileMergeDecision(

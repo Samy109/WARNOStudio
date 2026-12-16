@@ -8,11 +8,26 @@ namespace WarnoStudio.Warno;
 /// </summary>
 public sealed class ScenarioBuilder
 {
+    public static void Validate(ScenarioEntry entry)
+    {
+        if(!System.Text.RegularExpressions.Regex.IsMatch(entry.NewScenarioName,@"\A[A-Za-z0-9_]+\z") ||
+            !System.Text.RegularExpressions.Regex.IsMatch(entry.SourceScenarioName,@"\A[A-Za-z0-9_]+\z") ||
+            !double.IsFinite(entry.ZonePointScalePercent) || entry.ZonePointScalePercent<0 ||
+            entry.PlayerSlots is <2 or >20 || entry.LobbyDisplayName.IndexOfAny(['\r','\n'])>=0)
+            throw new InvalidDataException("Invalid scenario name, player count or zone scale.");
+    }
+
     public string GenerateScenarioSource(ScenarioEntry entry)
     {
+        Validate(entry);
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var scenarioRoot = Path.Combine(userProfile, "Saved Games", "EugenSystems", "WARNO", "Scenario", entry.NewScenarioName);
+        var marker=Path.Combine(scenarioRoot,"warnostudio-scenario.txt");
+        if (Directory.Exists(scenarioRoot) && (File.GetAttributes(scenarioRoot).HasFlag(FileAttributes.ReparsePoint) ||
+            !File.Exists(marker) || File.ReadAllText(marker)!=entry.Id))
+            throw new InvalidOperationException("Scenario destination belongs to another scenario.");
         Directory.CreateDirectory(scenarioRoot);
+        File.WriteAllText(marker,entry.Id);
 
         var combatRule = entry.TargetMode == SkirmishGameMode.Conquest ? 2 : 1;
         var guid = Guid.NewGuid().ToString("D");
@@ -33,7 +48,7 @@ public sealed class ScenarioBuilder
                 DisplayName = '{{entry.LobbyDisplayName.Replace("'", "\\'")}}'
                 CombatRule = {{combatRule}}
                 NbPlayers = {{entry.PlayerSlots}}
-                ZonePointScalePercent = {{entry.ZonePointScalePercent:0.##}}{{zoneLines}}
+                ZonePointScalePercent = {{entry.ZonePointScalePercent.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}}{{zoneLines}}
             )
             """;
 

@@ -19,6 +19,7 @@ public sealed class ProjectStore
     };
 
     public string RootDirectory { get; }
+    public List<string> LoadErrors {get;}=[];
 
     public ProjectStore(string? rootDirectory = null)
     {
@@ -30,6 +31,7 @@ public sealed class ProjectStore
 
     public IReadOnlyList<ModProject> LoadAll()
     {
+        LoadErrors.Clear();
         if (!Directory.Exists(RootDirectory))
         {
             return [];
@@ -41,15 +43,11 @@ public sealed class ProjectStore
             try
             {
                 var json = File.ReadAllText(file);
-                var project = JsonSerializer.Deserialize<ModProject>(json, JsonOptions);
-                if (project is not null)
-                {
-                    projects.Add(project);
-                }
+                projects.Add(ReadProject(json));
             }
-            catch
+            catch(Exception ex)
             {
-                // Skip unreadable or corrupted project files rather than crashing the library view.
+                LoadErrors.Add($"{Path.GetFileName(file)}: {ex.Message}");
             }
         }
 
@@ -63,7 +61,8 @@ public sealed class ProjectStore
         Directory.CreateDirectory(RootDirectory);
         project.UpdatedUtc = DateTimeOffset.UtcNow;
 
-        var idPrefix = project.Id[..Math.Min(8, project.Id.Length)];
+        if (!Guid.TryParseExact(project.Id, "N", out _)) throw new InvalidDataException("Invalid project ID.");
+        var idPrefix = project.Id;
         var safeName = SanitizeFileName(project.Name);
         var path = Path.Combine(RootDirectory, $"{safeName}_{idPrefix}{ProjectExtension}");
         var tempPath = path + ".tmp";
@@ -73,14 +72,9 @@ public sealed class ProjectStore
         File.Move(tempPath, path, overwrite: true);
 
         // Remove any older file for the same project ID if the project was renamed.
-        var suffix = $"_{idPrefix}{ProjectExtension}";
-        foreach (var existing in Directory.EnumerateFiles(RootDirectory, "*" + suffix))
-        {
+        foreach (var existing in FilesFor(project))
             if (!string.Equals(existing, path, StringComparison.OrdinalIgnoreCase))
-            {
-                try { File.Delete(existing); } catch { }
-            }
-        }
+                File.Delete(existing);
 
         return path;
     }
@@ -92,10 +86,17 @@ public sealed class ProjectStore
             return;
         }
 
-        var suffix = $"_{project.Id[..Math.Min(8, project.Id.Length)]}{ProjectExtension}";
-        foreach (var file in Directory.EnumerateFiles(RootDirectory, "*" + suffix))
+        foreach (var file in FilesFor(project)) File.Delete(file);
+    }
+
+    private IEnumerable<string> FilesFor(ModProject project)
+    {
+        foreach(var file in Directory.EnumerateFiles(RootDirectory, "*" + ProjectExtension))
         {
-            File.Delete(file);
+            ModProject? stored;
+            try { stored=JsonSerializer.Deserialize<ModProject>(File.ReadAllText(file),JsonOptions); }
+            catch(JsonException) { continue; }
+            if(stored?.Id==project.Id) yield return file;
         }
     }
 
@@ -105,12 +106,34 @@ public sealed class ProjectStore
         File.WriteAllText(destinationPath, json);
     }
 
-    public ModProject ImportProjectFromFile(string sourcePath)
+    private static ModProject ReadProject(string json)
     {
-        var json = File.ReadAllText(sourcePath);
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("schemaVersion",out var version) ||
+            version.GetInt32()!=ModProject.CurrentSchemaVersion || !doc.RootElement.TryGetProperty("data",out _))
+            throw new InvalidDataException("Expected a supported WARNO Studio project.");
         var project = JsonSerializer.Deserialize<ModProject>(json, JsonOptions)
             ?? throw new InvalidDataException("Not a valid WARNO Studio project file.");
 
+        if(!Guid.TryParseExact(project.Id,"N",out _) || project.Data==null || project.Sources?.Entries==null ||
+           project.Scenarios?.Entries==null || project.AiLogic?.Graphs==null || string.IsNullOrWhiteSpace(project.Name))
+            throw new InvalidDataException("Invalid project fields.");
+        ValidateData(project.Data);
+        return project;
+    }
+
+    private static void ValidateData(DataChangesLayer data)
+    {
+        if(data.SimpleRules==null || data.ManualLists==null || data.AdditiveOperations==null || data.NdfOverrides==null ||
+           data.SimpleRules.Any(r=>r==null || r.TargetFilter==null || string.IsNullOrWhiteSpace(r.PropertyPath) || !Enum.IsDefined(r.Operation)) ||
+           data.NdfOverrides.Any(o=>o==null) || data.ManualLists.Any(l=>l==null || l.ObjectNames==null || string.IsNullOrWhiteSpace(l.Name)) ||
+           data.AdditiveOperations.Any(a=>a==null || !Enum.IsDefined(a.Kind)))
+            throw new InvalidDataException("Invalid data layer.");
+    }
+
+    public ModProject ImportProjectFromFile(string sourcePath)
+    {
+        var project=ReadProject(File.ReadAllText(sourcePath));
         // Assign a fresh ID on import so importing a shared project never overwrites an existing local one.
         project.Id = Guid.NewGuid().ToString("N");
         project.UpdatedUtc = DateTimeOffset.UtcNow;
@@ -127,8 +150,13 @@ public sealed class ProjectStore
     public static DataChangesLayer ImportDataProfileFromFile(string sourcePath)
     {
         var json = File.ReadAllText(sourcePath);
-        return JsonSerializer.Deserialize<DataChangesLayer>(json, JsonOptions)
+        using var doc=JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("simpleRules",out _) || doc.RootElement.TryGetProperty("schemaVersion",out _))
+            throw new InvalidDataException("Expected a WARNO rules profile.");
+        var profile=JsonSerializer.Deserialize<DataChangesLayer>(json, JsonOptions)
             ?? throw new InvalidDataException("Not a valid WARNO Studio rules profile.");
+        ValidateData(profile);
+        return profile;
     }
 
     private static string SanitizeFileName(string name)

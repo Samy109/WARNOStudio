@@ -35,6 +35,7 @@ public sealed class NdfWriter
         }
 
         sb.Append(obj.TypeName);
+        if(obj.IsAlias) return;
         if (obj.Properties.Count == 0 && !string.IsNullOrEmpty(obj.Name))
         {
             sb.AppendLine();

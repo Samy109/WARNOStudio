@@ -48,7 +48,7 @@ public sealed class BuildPlanner
         {
             steps.Add(new BuildPlanStep(
                 "3. Maps & Scenarios",
-                $"Generate and datapack {activeScenarios.Count} skirmish scenario(s)."));
+                $"Write source descriptors only for {activeScenarios.Count} skirmish scenario(s)."));
         }
 
         if (activeGraphs.Count > 0)
@@ -59,13 +59,17 @@ public sealed class BuildPlanner
                 BuildStepSeverity.Warning));
         }
 
-        steps.Add(new BuildPlanStep(
-            "5. SDK Compile & Verify",
-            "Run Eugen CreateNewMod / GenerateMod and double-load headless verification."));
-
-        steps.Add(new BuildPlanStep(
-            "6. Stage & Activate",
-            $"Stage SHA-256 verified output and activate \"{project.Name}\" in WARNO."));
+        var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
+        var data=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
+        if(compiled && (data || activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal)))
+            steps.Add(new("Unsupported combination","Compiled inputs cannot include editable changes.",BuildStepSeverity.Error));
+        else if(data || activeSources.Count>0)
+        {
+            steps.Add(new("5. Build",compiled ? "Stage compiled files and inspect NDF containers." : "Compile editable output using the Eugen SDK."));
+            steps.Add(new("6. Activate",$"Activate {project.Name} in WARNO."));
+        }
+        else if(activeScenarios.Count+activeGraphs.Count==0)
+            steps.Add(new("Empty project","Enable at least one change.",BuildStepSeverity.Error));
 
         return new BuildPlan
         {

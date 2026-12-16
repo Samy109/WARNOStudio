@@ -36,7 +36,7 @@ public sealed record DiscoveredScenario(
 /// </summary>
 public sealed partial class ScenarioScanner
 {
-    [GeneratedRegex(@"(CONQ|DEST)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?<![^_])(CONQ|DEST)(?![^_])", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex ModeTagRegex();
 
     [GeneratedRegex(@"(\d+)x(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
@@ -52,7 +52,10 @@ public sealed partial class ScenarioScanner
             .Select(d => (Dir: d, Ok: int.TryParse(Path.GetFileName(d), out var rev), Rev: int.TryParse(Path.GetFileName(d), out var r) ? r : -1))
             .Where(x => x.Ok)
             .OrderByDescending(x => x.Rev)
-            .Select(x => x.Dir);
+            .Select(x => x.Dir).ToList();
+        var details=revDirs.Select(d=>Path.Combine(d,"Scenarios")).Where(Directory.Exists)
+            .SelectMany(d=>Directory.EnumerateFiles(d,"*_Details.dat"))
+            .ToLookup(f=>Path.GetFileName(f)[..^"_Details.dat".Length],StringComparer.OrdinalIgnoreCase);
 
         var found = new Dictionary<string, DiscoveredScenario>(StringComparer.OrdinalIgnoreCase);
 
@@ -84,7 +87,7 @@ public sealed partial class ScenarioScanner
                     mode,
                     slots,
                     defFile,
-                    File.Exists(detailsPath) ? detailsPath : null);
+                    File.Exists(detailsPath) ? detailsPath : details[scenName].FirstOrDefault());
             }
         }
 
@@ -121,39 +124,27 @@ public sealed partial class ScenarioScanner
 
             foreach (var entry in archive.Entries.Values)
             {
-                if (!entry.Path.EndsWith(".ndfbin", StringComparison.OrdinalIgnoreCase)) continue;
-                var raw = archive.ReadEntry(entry);
-                if (!NdfBinaryContainer.IsBinaryNdf(raw)) continue;
-
-                var report = BinaryNdfInspector.Inspect(raw);
-                foreach (var sym in report.ExportedSymbols)
+                if (!Path.GetFileName(entry.Path).Equals("CommandZone.ndfbin",StringComparison.OrdinalIgnoreCase)) continue;
+                var table=new DescriptorTable(archive.ReadEntry(entry));
+                foreach(var row in table.Read("TGameDesignAddOn_CommandPoints"))
                 {
-                    if ((sym.Contains("Zone", StringComparison.OrdinalIgnoreCase) ||
-                         sym.Contains("Command", StringComparison.OrdinalIgnoreCase)) &&
-                        sym.Length is >= 3 and <= 48 &&
-                        seen.Add(sym))
-                    {
-                        zones.Add(new ScenarioZoneOverride
-                        {
-                            ZoneName = sym,
-                            OriginalPoints = 2,
-                            Points = 2
-                        });
-                    }
+                    var name=table.Text(row.Integer("Name"));
+                    var points=row.Integer("Points");
+                    if(string.IsNullOrWhiteSpace(name) || points<0 || !seen.Add(name)) continue;
+                    zones.Add(new(){ZoneName=name,OriginalPoints=points,Points=points});
                 }
             }
         }
-        catch
-        {
-            // Fall back cleanly if Details.dat uses an unexpected layout.
-        }
+        catch(InvalidDataException) { }
+        catch(IOException) { }
 
-        return zones.Take(24).ToList();
+        return zones;
     }
 
     private static int GuessSlots(string name)
     {
-        var m = PlayerGridRegex().Match(name);
+        var m=Regex.Match(name,@"(?:^|_)(\d+)vs(\d+)(?:_|$)",RegexOptions.IgnoreCase);
+        if(!m.Success) m=PlayerGridRegex().Match(name);
         if (m.Success && int.TryParse(m.Groups[1].Value, out var a) && int.TryParse(m.Groups[2].Value, out var b))
         {
             return Math.Clamp(a + b, 2, 20);

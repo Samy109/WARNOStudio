@@ -42,8 +42,8 @@ public sealed class RuntimeNodeCatalog
         return
         [
             CreateTemplate(
-                "No Early Air Strikes (Game Rule)",
-                "Block air strike generators during the first 10 minutes of a match.",
+                "Pause Early Mission Generators",
+                "Block hooked mission generators during the first 10 minutes of a match.",
                 [
                     (LogicNodeKind.When, "hook:Brain_ProcessGenerator", "When a mission generator runs", 16, 26, "hook", "Brain_ProcessGenerator"),
                     (LogicNodeKind.If, "if_before_minute", "If match is before minute 10", 248, 26, "value", "10"),
@@ -58,8 +58,8 @@ public sealed class RuntimeNodeCatalog
                     (LogicNodeKind.Do, "do_retreat_rally", "Pull back and regroup", 560, 80, "order", "Reverse")
                 ]),
             CreateTemplate(
-                "Match Event Logger (Diagnostics)",
-                "Log every simulation tick or unit event to WarnoModLoader's game log.",
+                "Engine Initialization Logger",
+                "Log engine initialization for each AI player.",
                 [
                     (LogicNodeKind.When, "hook:Engine_Init", "When match initializes", 40, 80, "hook", "Engine_Init"),
                     (LogicNodeKind.Do, "do_log_message", "Write message to game log", 320, 80, "message", "Match started with WARNO Studio runtime graph")

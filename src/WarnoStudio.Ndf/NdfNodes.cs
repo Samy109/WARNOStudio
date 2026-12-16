@@ -10,6 +10,8 @@ public sealed class NdfDocument
 
 public sealed class NdfObject
 {
+    internal int Start, NameStart, End, Line;
+    public bool IsAlias { get; internal set; }
     public string? Visibility { get; set; } // "export", "private", "unnamed", or null
     public string Name { get; set; } = string.Empty;
     public string TypeName { get; set; } = string.Empty;
@@ -21,12 +23,14 @@ public sealed class NdfObject
 
 public sealed class NdfProperty
 {
+    internal int Start;
     public string Name { get; set; } = string.Empty;
     public NdfValue Value { get; set; } = new NdfPrimitiveValue("nil");
 }
 
 public abstract class NdfValue
 {
+    internal int Start, End, Line;
     public abstract string ToCompactString();
 }
 
