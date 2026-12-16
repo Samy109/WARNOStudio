@@ -135,8 +135,15 @@ public sealed class ModBuilderService
 
             await File.WriteAllTextAsync(markerPath, $"Created by WARNO Studio for project {project.Id}", ct);
         }
+        else
+        {
+            // Conflict-free WARNO patch migration: if ModData\base.zip changed since this mod was created,
+            // restore untouched pre-patch originals first (zero merge conflicts!), run UpdateMod.py,
+            // and clear originals so fresh post-patch baselines are saved before re-applying the project's profile.
+            await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, log, ct);
+        }
 
-        log("Restoring clean baseline files...");
+        log("Restoring clean baseline files before re-applying profile rules...");
         RestoreOriginals(modSourceDir);
 
         if (activeSources.Count > 0)
@@ -390,6 +397,46 @@ public sealed class ModBuilderService
             cache[relativePath] = text;
         }
         return text;
+    }
+
+    private static async Task UpgradeModIfGamePatchedAsync(
+        string pythonExe,
+        WarnoPaths paths,
+        string modSourceDir,
+        string modFolderName,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        var currentBase = VanillaArchive.GetBaseZipPath(paths);
+        var modBase = Path.Combine(modSourceDir, "base.zip");
+        if (!File.Exists(currentBase) || !File.Exists(modBase)) return;
+
+        var currentHash = SourceDeltaAnalyzer.Sha256File(currentBase);
+        var modHash = SourceDeltaAnalyzer.Sha256File(modBase);
+        if (currentHash.Equals(modHash, StringComparison.Ordinal)) return;
+
+        log("WARNO patch detected (base.zip changed): restoring clean originals to avoid UpdateMod conflicts...");
+        RestoreOriginals(modSourceDir);
+
+        var originalsDir = Path.Combine(modSourceDir, OriginalsFolder);
+        if (Directory.Exists(originalsDir))
+        {
+            Directory.Delete(originalsDir, recursive: true);
+        }
+
+        var updateScript = Path.Combine(paths.ModsRoot, "Utils", "Scripts", "UpdateMod.py");
+        if (File.Exists(updateScript))
+        {
+            log("Running Eugen UpdateMod.py on clean baseline (conflict-free)...");
+            await RunSdkScriptAsync(pythonExe, paths, "UpdateMod.py", [modFolderName], modSourceDir, log, ct);
+        }
+        else
+        {
+            log("UpdateMod.py not found in SDK; recreating clean mod folder from latest WARNO...");
+            Directory.Delete(modSourceDir, recursive: true);
+            await RunSdkScriptAsync(pythonExe, paths, "CreateNewMod.py", [modFolderName], paths.ModsRoot, log, ct);
+            await File.WriteAllTextAsync(Path.Combine(modSourceDir, MarkerFile), "Recreated by WARNO Studio after WARNO patch", ct);
+        }
     }
 
     private static void RestoreOriginals(string modSourceDir)

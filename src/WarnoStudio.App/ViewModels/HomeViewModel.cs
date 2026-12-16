@@ -16,10 +16,17 @@ public sealed partial class HomeViewModel : ObservableObject
     private readonly WarnoLocator _locator;
     private readonly ModScanner _scanner;
     private readonly IFileDialogService _dialogs;
+    private readonly ModMaintenanceService _maintenance = new();
+    private readonly ModBuilderService _builder = new();
     private readonly Action<ModProject, StudioSection> _openProject;
 
     [ObservableProperty]
     private string _libraryNotice = string.Empty;
+
+    [ObservableProperty]
+    private bool _isUpdatingOutdated;
+
+    public ObservableCollection<ModpackHealthStatus> OutdatedModpacks { get; } = [];
 
     [ObservableProperty]
     private string _warnoStatusTitle = "Searching for WARNO...";
@@ -149,6 +156,88 @@ public sealed partial class HomeViewModel : ObservableObject
         if (project is null) return;
         _projectStore.Delete(project);
         Projects.Remove(project);
+    }
+
+    [RelayCommand]
+    private void DeleteBuiltMod(ModProject? project)
+    {
+        if (project is null || DetectedPaths is null) return;
+        try
+        {
+            var notes = new List<string>();
+            _maintenance.DeleteBuiltMod(DetectedPaths, project, notes.Add);
+            LibraryNotice = notes.Count == 0
+                ? $"No built files found in WARNO for '{project.Name}'."
+                : $"Cleaned built mod '{project.Name}' from WARNO ({notes.Count} step(s)).";
+        }
+        catch (Exception ex)
+        {
+            LibraryNotice = $"Delete built mod failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void FindOutdatedModpacks()
+    {
+        OutdatedModpacks.Clear();
+        if (DetectedPaths is null)
+        {
+            LibraryNotice = "WARNO installation not detected.";
+            return;
+        }
+
+        var statuses = _maintenance.CheckAll(DetectedPaths, Projects);
+        foreach (var st in statuses.Where(s => s.IsOutdated))
+        {
+            OutdatedModpacks.Add(st);
+        }
+
+        LibraryNotice = OutdatedModpacks.Count == 0
+            ? $"All {statuses.Count(s => s.IsBuilt)} built modpack(s) are up to date with WARNO."
+            : $"Found {OutdatedModpacks.Count} outdated modpack(s) — click 'Update Outdated' to cleanly rebuild & re-apply profiles.";
+    }
+
+    [RelayCommand]
+    private async Task UpdateOutdatedModpacksAsync()
+    {
+        if (DetectedPaths is null || IsUpdatingOutdated) return;
+        if (OutdatedModpacks.Count == 0)
+        {
+            FindOutdatedModpacks();
+            if (OutdatedModpacks.Count == 0) return;
+        }
+
+        IsUpdatingOutdated = true;
+        var updated = 0;
+        var failed = 0;
+        var targets = OutdatedModpacks.ToList();
+
+        try
+        {
+            foreach (var status in targets)
+            {
+                LibraryNotice = $"Updating '{status.Project.Name}' (conflict-free baseline + profile re-apply)...";
+                try
+                {
+                    await _builder.BuildAndActivateAsync(DetectedPaths, status.Project, _ => { });
+                    updated++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    LibraryNotice = $"Failed updating '{status.Project.Name}': {ex.Message}";
+                }
+            }
+
+            FindOutdatedModpacks();
+            LibraryNotice = failed == 0
+                ? $"Updated {updated} outdated modpack(s) cleanly."
+                : $"Updated {updated} modpack(s); {failed} failed (open in Studio to inspect build log).";
+        }
+        finally
+        {
+            IsUpdatingOutdated = false;
+        }
     }
 
     [RelayCommand]

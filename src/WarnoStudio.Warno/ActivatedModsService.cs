@@ -78,6 +78,16 @@ public sealed partial class ActivatedModsService
         log?.Invoke($"Activated '{modName}' in WARNO{note}");
     }
 
+    public void DeactivateMod(WarnoPaths paths, string modName, Action<string>? log = null)
+    {
+        var current = ReadActivated(paths);
+        var kept = current.Where(e => !e.Equals(modName, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (kept.Count == current.Count) return;
+
+        WriteActivated(paths, kept);
+        log?.Invoke($"Deactivated '{modName}' in WARNO's ActivatedMods.");
+    }
+
     private static string? FindInstalledConfig(WarnoPaths paths, string entry)
     {
         var candidates = new List<string>();

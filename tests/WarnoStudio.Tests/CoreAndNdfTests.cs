@@ -445,4 +445,45 @@ public sealed class CoreAndNdfTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void ModMaintenanceService_DetectsOutdatedRevisionAndBaseZip_AndDeletesBuiltModCleanly()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "WarnoMaintTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var warnoDir = Path.Combine(tempRoot, "WARNO");
+            var modsDir = Path.Combine(warnoDir, "Mods");
+            var savedDir = Path.Combine(tempRoot, "Saved");
+            Directory.CreateDirectory(Path.Combine(warnoDir, "Data", "PC", "136000"));
+            Directory.CreateDirectory(Path.Combine(modsDir, "ModData"));
+            Directory.CreateDirectory(Path.Combine(modsDir, "MyPack"));
+            Directory.CreateDirectory(Path.Combine(savedDir, "MyPack"));
+
+            File.WriteAllText(Path.Combine(modsDir, "ModData", "base.zip"), "NEW_PATCH_BASE_ZIP");
+            File.WriteAllText(Path.Combine(modsDir, "MyPack", "base.zip"), "OLD_PATCH_BASE_ZIP");
+            File.WriteAllText(Path.Combine(modsDir, "MyPack", "warnostudio-project.txt"), "marker");
+            File.WriteAllText(Path.Combine(savedDir, "MyPack", "Config.ini"), "[Properties]\nModGenVersion = 135000\n[Config]\n");
+            File.WriteAllText(Path.Combine(savedDir, "Config.ini"), "[General]\nActivatedMods = MyPack|OtherMod|;\n");
+
+            var paths = new WarnoPaths(warnoDir, modsDir, Path.Combine(tempRoot, "Workshop"), savedDir);
+            var project = new ModProject { Name = "MyPack" };
+            var service = new ModMaintenanceService();
+
+            var status = service.CheckOne(paths, project);
+            Assert.True(status.IsBuilt);
+            Assert.True(status.IsOutdated);
+            Assert.Contains(status.Reasons, r => r.Contains("135000") && r.Contains("136000"));
+            Assert.Contains(status.Reasons, r => r.Contains("base.zip"));
+
+            service.DeleteBuiltMod(paths, project);
+            Assert.False(Directory.Exists(Path.Combine(savedDir, "MyPack")));
+            Assert.False(Directory.Exists(Path.Combine(modsDir, "MyPack")));
+            Assert.DoesNotContain("MyPack", new ActivatedModsService().ReadActivated(paths));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

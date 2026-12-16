@@ -55,6 +55,8 @@
                          FontSize="12" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Content="Check Outdated" Command="{Binding FindOutdatedModpacksCommand}" />
+              <Button Content="Update Outdated" IsEnabled="{Binding !IsUpdatingOutdated}" Command="{Binding UpdateOutdatedModpacksCommand}" />
               <Button Content="Import" Command="{Binding ImportProjectCommand}" />
               <Button Content="Quick Combine" Command="{Binding QuickCombineCommand}" />
               <Button Classes="primary" Content="+ New Mod Project" Command="{Binding NewModProjectCommand}" />
@@ -93,6 +95,10 @@
                                 CommandParameter="{Binding}" />
                         <Button Content="Export"
                                 Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ExportProjectCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Content="Clean Built"
+                                ToolTip.Tip="Remove built mod from WARNO\Mods, Saved Games, and ActivatedMods"
+                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteBuiltModCommand}"
                                 CommandParameter="{Binding}" />
                         <Button Content="Delete"
                                 Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteProjectCommand}"
