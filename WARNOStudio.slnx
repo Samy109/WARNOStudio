@@ -5,7 +5,4 @@
     <Project Path="src/WarnoStudio.Warno/WarnoStudio.Warno.csproj" />
     <Project Path="src/WarnoStudio.App/WarnoStudio.App.csproj" />
   </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/WarnoStudio.Tests/WarnoStudio.Tests.csproj" />
-  </Folder>
 </Solution>

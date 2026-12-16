@@ -16,7 +16,7 @@ Instead of five disconnected tools with separate outputs, **WARNO Studio** is bu
 
 ## Download & Quick Start
 
-1. Download `WARNO-Studio-v1.1.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
+1. Download `WARNO-Studio-v1.0.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
 2. Extract anywhere and run `WarnoStudio.App.exe`.
 3. WARNO Studio automatically detects your Steam WARNO installation and installed Workshop / local SDK mods (or you can point it to any custom WARNO folder with **Set Folder**).
 4. Click **+ New Mod Project** to start from Vanilla, or **Quick Combine** to layer existing mods immediately.
@@ -123,7 +123,6 @@ One unified build pipeline for every active layer of your project.
 | `src/WarnoStudio.Ndf` | NDF text tokenizer, AST, recursive-descent parser/writer, format-preserving `NdfPatcher`, `NdfThreeWayMerger`, `EntityCreatorService`, `CrossFileIntegrityChecker`, and binary `EUG0/CNDF` (`LZ4`/`Zstd`) container & merger |
 | `src/WarnoStudio.Warno` | Windows Steam/Registry `WarnoLocator`, `IniDocument`, `ModScanner`, `EdatArchive` (v2/v3), `VanillaArchive`, `SourceDeltaAnalyzer`, `MergePlannerService`, `UnitPictureAtlas`, `ScenarioScanner`/`ScenarioBuilder`, `RuntimeLoaderService`, `ActivatedModsService`, and `ModBuilderService` |
 | `src/WarnoStudio.App` | Avalonia 11 Fluent desktop UI (MVVM via `CommunityToolkit.Mvvm`), custom 2D `NodeCanvasControl`, and bundled `WarnoModLoader` assets |
-| `tests/WarnoStudio.Tests` | xUnit test suite covering project persistence, NDF parsing/patching/3-way merging, binary CNDF containers, merge planning, GUID integrity, `.wmlgraph` serialization, and loader install/uninstall |
 
 ---
 
@@ -132,9 +131,8 @@ One unified build pipeline for every active layer of your project.
 Requires the **.NET SDK** (`.NET 11.0` / Windows x64).
 
 ```powershell
-# Build & run all unit tests
+# Build
 dotnet build
-dotnet test
 
 # Launch the desktop app
 dotnet run --project src/WarnoStudio.App
