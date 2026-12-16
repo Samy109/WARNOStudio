@@ -30,5 +30,9 @@ public sealed class ScenarioEntry : ProjectEntry
     public SkirmishGameMode TargetMode { get; set; } = SkirmishGameMode.Conquest;
     public int PlayerSlots { get; set; } = 4;
     public double ZonePointScalePercent { get; set; } = 100.0;
+    public string? MapSize { get; set; }
+    public string? Density { get; set; }
+    public bool? HasRivers { get; set; }
+    public List<string> EnvironmentSettings { get; set; } = [];
     public List<ScenarioZoneOverride> Zones { get; set; } = [];
 }

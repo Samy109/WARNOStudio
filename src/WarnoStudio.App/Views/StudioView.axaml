@@ -191,24 +191,51 @@
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <ScrollViewer MaxHeight="280">
-                  <ItemsControl ItemsSource="{Binding FilteredMergeDecisions}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="warno:FileMergeDecision">
-                        <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                CornerRadius="6"
-                                Padding="10,6"
-                                Margin="0,0,0,4">
-                          <Grid ColumnDefinitions="1.6*,0.8*,1.3*">
-                            <TextBlock Grid.Column="0" Text="{Binding RelativePath}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
-                            <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
+                <!-- Column Header for Dedicated Clickable Conflict Table -->
+                <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="10,0,10,0">
+                  <TextBlock Grid.Column="0" Text="FILE PATH" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
+                  <TextBlock Grid.Column="1" Text="RESOLUTION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
+                  <TextBlock Grid.Column="2" Text="WINNER" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
+                  <TextBlock Grid.Column="3" Text="DETAIL / COMPETING MODS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
+                </Grid>
+
+                <ListBox ItemsSource="{Binding FilteredMergeDecisions}"
+                         SelectedItem="{Binding SelectedMergeDecision}"
+                         MaxHeight="260"
+                         Background="{StaticResource StudioSurfaceAltBrush}"
+                         CornerRadius="8">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="warno:FileMergeDecision">
+                      <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="4,3">
+                        <TextBlock Grid.Column="0" Text="{Binding RelativePath}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
+                        <TextBlock Grid.Column="2" Text="{Binding WinningMod}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="3" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Selected Conflict Inspector & Quick-Resolve Bar -->
+                <Border Background="{StaticResource StudioSurfaceAltBrush}"
+                        BorderBrush="{StaticResource StudioBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,8">
+                  <Grid ColumnDefinitions="*,12,Auto">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding SelectedConflictDetail}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="2"
+                            Classes="primary"
+                            Content="Promote Competing Mod to #1"
+                            IsVisible="{Binding CanPromoteCompetingMod}"
+                            Command="{Binding PromoteCompetingModCommand}"
+                            VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -380,13 +407,54 @@
               <!-- Live NDF File Browser -->
               <Border Classes="card">
                 <StackPanel Spacing="12">
-                  <Grid ColumnDefinitions="*,10,Auto,10,220">
-                    <ComboBox Grid.Column="0"
-                              ItemsSource="{Binding CommonNdfFiles}"
+                  <!-- Open Multi-File NDF Tabs -->
+                  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding HasOpenNdfTabs}">
+                    <ItemsControl ItemsSource="{Binding OpenNdfTabs}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:NdfFileTab">
+                          <Border Background="{StaticResource StudioSurfaceAltBrush}"
+                                  BorderBrush="{StaticResource StudioBorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="4,2">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                              <Button Content="{Binding Title}"
+                                      FontSize="11"
+                                      Padding="6,3"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectNdfTabCommand}"
+                                      CommandParameter="{Binding}" />
+                              <Button Content="×"
+                                      FontSize="11"
+                                      Padding="5,2"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      Foreground="{StaticResource StudioTextMutedBrush}"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).CloseNdfTabCommand}"
+                                      CommandParameter="{Binding}" />
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+
+                  <!-- Custom NDF File Filter, Picker & Local Browse -->
+                  <Grid ColumnDefinitions="180,8,*,8,Auto,8,Auto,8,180">
+                    <TextBox Grid.Column="0" Text="{Binding NdfFileFilterQuery}" Watermark="Filter 4,966 NDFs..." />
+                    <ComboBox Grid.Column="2"
+                              ItemsSource="{Binding FilteredNdfFiles}"
                               SelectedItem="{Binding SelectedNdfFile}"
                               HorizontalAlignment="Stretch" />
-                    <Button Grid.Column="2" Classes="primary" Content="Load from WARNO" Command="{Binding LoadNdfFileCommand}" />
-                    <TextBox Grid.Column="4" Text="{Binding NdfSearchQuery}" Watermark="Search objects..." />
+                    <Button Grid.Column="4" Classes="primary" Content="Load Tab" Command="{Binding LoadNdfFileCommand}" />
+                    <Button Grid.Column="6" Content="Browse .ndf..." Command="{Binding BrowseCustomNdfFileCommand}" />
+                    <TextBox Grid.Column="8" Text="{Binding NdfSearchQuery}" Watermark="Search objects..." />
                   </Grid>
 
                   <Grid ColumnDefinitions="*,Auto,8,Auto">
@@ -653,14 +721,25 @@
                             HorizontalAlignment="Stretch" />
                 </Grid>
 
-                <Grid ColumnDefinitions="1*,12,1*,12,Auto" RowDefinitions="Auto,Auto">
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Player Slots (2–20)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
+                <Grid ColumnDefinitions="0.8*,10,0.8*,10,0.8*,10,0.8*,10,1.2*,10,Auto,10,Auto" RowDefinitions="Auto,Auto">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Players (2–20)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
                   <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding NewScenarioPlayersText}" />
 
-                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Zone Points Scale (%)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
+                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Zone Scale (%)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
                   <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NewScenarioZoneScaleText}" />
 
-                  <Button Grid.Row="1" Grid.Column="4" Classes="primary" Content="+ Add Scenario to Mod" Command="{Binding AddScenarioEntryCommand}" />
+                  <TextBlock Grid.Row="0" Grid.Column="4" Text="Map Size" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
+                  <ComboBox Grid.Row="1" Grid.Column="4" ItemsSource="{Binding ScenarioMapSizes}" SelectedItem="{Binding NewScenarioMapSize}" HorizontalAlignment="Stretch" />
+
+                  <TextBlock Grid.Row="0" Grid.Column="6" Text="Density" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
+                  <ComboBox Grid.Row="1" Grid.Column="6" ItemsSource="{Binding ScenarioDensities}" SelectedItem="{Binding NewScenarioDensity}" HorizontalAlignment="Stretch" />
+
+                  <TextBlock Grid.Row="0" Grid.Column="8" Text="Environment" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
+                  <ComboBox Grid.Row="1" Grid.Column="8" ItemsSource="{Binding ScenarioEnvironmentOptions}" SelectedItem="{Binding NewScenarioEnvironment}" HorizontalAlignment="Stretch" />
+
+                  <CheckBox Grid.Row="1" Grid.Column="10" Content="Rivers" IsChecked="{Binding NewScenarioHasRivers}" VerticalAlignment="Center" />
+
+                  <Button Grid.Row="1" Grid.Column="12" Classes="primary" Content="+ Add Scenario" Command="{Binding AddScenarioEntryCommand}" />
                 </Grid>
 
                 <!-- Per-Zone Command Points (loaded from *_Details.dat) -->

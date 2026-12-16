@@ -47,7 +47,7 @@ Start from Vanilla WARNO or stack multiple installed mods in priority order (top
 - **Analyze Merge Plan** scans every source mod using SHA-256 deltas against `base.zip` (for editable SDK mods) and runtime folders (`Gen`, `GameData`, `CommonData`, `DatasMap`, `DecorsSets`, `Maps`, `Scenarios`) for Workshop mods.
 - **3-Way NDF Merging:** When multiple editable mods modify the same `.ndf` file, independent property edits are preserved and only same-property conflicts fall back to priority order.
 - **Full Binary `EUG0/CNDF` (`.txn` / `.ndfbin`) Semantic 3-Way Merging & Rebasing:** Pure-C# binary NDF decompiler, compiler, and object/property/map/list-level 3-way merger (verified on all 168 live WARNO `Transactions.dat` databases) with `.dbg` preservation, `TPoolModel` Required-first ordering, and automatic cross-revision Workshop mod rebasing (`VersionMigrationService` learns removed properties & class renames across WARNO patches).
-- **Filterable Conflict Inspector:** Toggle **Conflicts & 3-way merges only** or search by file/mod name before building.
+- **Dedicated Clickable Conflict Table:** Filter by file/mod name or toggle **Conflicts & 3-way merges only**, click any row to inspect the winning mod and competing mods, and click **Promote Competing Mod to #1** to flip priority and re-analyze in one click.
 
 ![1. Base & Sources — Mod Stack and Merge Plan Inspector](docs/screenshots/sources.png)
 
@@ -70,7 +70,7 @@ Author custom balance rules without touching raw NDF syntax, or load a 1-click p
 
 Switch to **Advanced NDF** at any time to work on the exact same mod at full property depth.
 
-- **Live NDF File Browser:** Load and search parsed `.ndf` objects directly from WARNO's `base.zip`, inspect flattened properties, view decoded in-game **unit card portraits** (`.tgv` atlases), and click **Edit** on any property to add a format-preserving override.
+- **Live NDF File Browser, Custom `.ndf` Picker & Multi-File Tabs:** Filter and open any of WARNO's 4,966 `.ndf` files from `base.zip` or browse any custom local `.ndf` file on disk into simultaneous clickable **tabs** with close buttons, view decoded in-game **unit card portraits** (`.tgv` atlases), and click **Edit** on any property to add a format-preserving override.
 - **Create Complete Entity (Multi-File):** Generate template-cloned objects with synchronized fresh GUIDs across WARNO's full cross-file dependency chain (`CompleteUnit`, `MissileUnit`, `Building`, `WeaponAndEffect` — spanning `TacticalUnits.ndf`, `WeaponDescriptor`, `Ammunition`, `AmmunitionMissiles`, `MissileDescriptors`, `UniteCadavreDescriptor`, `ShowRoomUnits`, `SoundDescriptors`, `EffetsSurUnite`, `FireDescriptor`, and `SmokeDescriptor`).
 - **Manual Unit / Object Lists:** Build custom hand-picked checklists of units from the NDF browser and target them directly from Simple Rules (`List:<Name>`).
 - **Additive Operations:** Declaratively clone objects from templates (with fresh GUIDs), add new properties to objects, or append elements to any list property (`TagSet`, `ModulesDescriptors`, etc.).
@@ -85,7 +85,7 @@ Switch to **Advanced NDF** at any time to work on the exact same mod at full pro
 Convert skirmish scenarios between **Conquest** and **Destruction** and bundle them into your mod.
 
 - **Scan WARNO Maps** discovers installed skirmish scenarios from `Data\PC\<revision>\Scenarios\*_Definition.dat`.
-- Customize the lobby display name, target game mode, player slots (2–20), global zone scaling (%), and **per-zone command points** read from and patched directly into binary `CommandZone.ndfbin` / `LevelDesign.ndfbin`, then compiled via WARNO's headless generation + `AssetCooker.exe` + `DataPacker.exe`.
+- Customize the lobby display name, target game mode, player slots (2–20), global zone scaling (%), **Map Size** (`SIZESMA`/`SIZEMED`/`SIZELAR`), **Density** (`DENSLOW`/`DENSMED`/`DENSHIGH`), **Environment / Time of Day**, **Rivers**, and **per-zone command points** read from and patched directly into binary `CommandZone.ndfbin` / `LevelDesign.ndfbin`, then compiled via WARNO's headless generation + `AssetCooker.exe` + `DataPacker.exe`.
 
 ![3. Maps & Scenarios — Skirmish Conversion and Per-Zone Tuning](docs/screenshots/scenarios.png)
 

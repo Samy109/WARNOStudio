@@ -69,6 +69,16 @@ public sealed class ScenarioBuilder
             }
         }
 
+        // Apply explicit user metadata overrides when provided
+        if (!string.IsNullOrWhiteSpace(entry.MapSize)) mapSize = entry.MapSize.Trim();
+        if (!string.IsNullOrWhiteSpace(entry.Density)) density = entry.Density.Trim();
+        if (entry.HasRivers.HasValue) hasRivers = entry.HasRivers.Value;
+        if (entry.EnvironmentSettings.Count > 0)
+        {
+            environments.Clear();
+            environments.AddRange(entry.EnvironmentSettings.Where(e => !string.IsNullOrWhiteSpace(e)));
+        }
+
         var token = MakeLocalisationToken(entry.NewScenarioName);
         var guid = CreateDeterministicGuid("WarnoStudio scenario " + entry.NewScenarioName);
         var combatRuleLabel = entry.TargetMode == SkirmishGameMode.Conquest ? "Conquest" : "Destruction";

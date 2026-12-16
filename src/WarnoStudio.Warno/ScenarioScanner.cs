@@ -161,6 +161,44 @@ public sealed partial class ScenarioScanner
         return zones;
     }
 
+    public sealed record ScenarioMetadata(
+        string MapSize,
+        string Density,
+        bool HasRivers,
+        IReadOnlyList<string> Environments);
+
+    public ScenarioMetadata ReadMetadata(string? definitionDatPath)
+    {
+        string mapSize = "SIZEMED", density = "DENSMED";
+        bool hasRivers = false;
+        var envs = new List<string>();
+        if (string.IsNullOrWhiteSpace(definitionDatPath) || !File.Exists(definitionDatPath))
+            return new(mapSize, density, hasRivers, envs);
+
+        try
+        {
+            var archive = new EdatArchive(definitionDatPath);
+            foreach (var e in archive.Entries.Values)
+            {
+                var p = e.Path.Replace('\\', '/');
+                if (!p.EndsWith("/MapConfiguration.txn", StringComparison.OrdinalIgnoreCase) &&
+                    !p.EndsWith("/MapConfiguration.ndfbin", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var config = NdfBinaryDatabase.Load(archive.ReadEntry(e)).TopLevel
+                    .FirstOrDefault(t => t.Value.ClassName == "TMultiMapInfo")?.Value;
+                if (config is null) continue;
+                if (config.Get("HasRivers") is { } r) hasRivers = r.Describe().Equals("True", StringComparison.OrdinalIgnoreCase);
+                if (config.Get("EnvironmentSettings") is NdfBinaryValue.ListV envList)
+                {
+                    foreach (var item in envList.Items) envs.Add(item.Describe());
+                }
+                break;
+            }
+        }
+        catch { }
+        return new(mapSize, density, hasRivers, envs);
+    }
+
     private static int GuessSlots(string name)
     {
         var m=Regex.Match(name,@"(?:^|_)(\d+)vs(\d+)(?:_|$)",RegexOptions.IgnoreCase);

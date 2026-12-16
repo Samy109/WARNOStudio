@@ -25,11 +25,13 @@ public enum StudioSection
 }
 
 public sealed record NdfPropertyRow(string ObjectName, string PropertyName, string ValueText);
+public sealed record NdfFileTab(string RelativePath, string Title, NdfDocument Document, bool IsLocalFile);
 
 public sealed partial class StudioViewModel : ObservableObject
 {
     private static readonly FileFilterSpec RulesFilter = new("WARNO Studio Rules Profile (*.warnorules.json)", ["*.warnorules.json", "*.json"]);
     private static readonly FileFilterSpec WmlGraphFilter = new("WarnoModLoader Graph (*.wmlgraph)", ["*.wmlgraph"]);
+    private static readonly FileFilterSpec NdfFileFilter = new("WARNO NDF File (*.ndf)", ["*.ndf"]);
 
     private readonly ProjectStore _projectStore;
     private readonly BuildPlanner _buildPlanner;
@@ -89,6 +91,15 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private string _mergePlanSummary = "Add 1 or more mods and press 'Analyze Merge Plan' to inspect every file and conflict.";
 
+    [ObservableProperty]
+    private FileMergeDecision? _selectedMergeDecision;
+
+    public string SelectedConflictDetail => SelectedMergeDecision is null
+        ? "Click any row in the conflict table above to inspect details or promote a competing mod."
+        : $"{SelectedMergeDecision.RelativePath}  •  {SelectedMergeDecision.Kind}  •  Winner: {SelectedMergeDecision.WinningMod}  •  {SelectedMergeDecision.Detail}";
+
+    public bool CanPromoteCompetingMod => SelectedMergeDecision is { ParticipatingMods.Count: > 1 };
+
     // Layer 2: Units & Data (Simple | Advanced toggle)
     [ObservableProperty]
     private bool _isAdvancedNdfMode;
@@ -123,15 +134,26 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public ObservableCollection<RuleEditPreview> PreviewEdits { get; } = [];
 
-    // Interactive Advanced NDF Browser & Override Composer
+    // Interactive Advanced NDF Browser, Custom File Picker & Multi-File Tabs
     [ObservableProperty]
     private string _selectedNdfFile = WarnoRulePresets.Units;
+
+    [ObservableProperty]
+    private string _ndfFileFilterQuery = string.Empty;
 
     [ObservableProperty]
     private string _ndfSearchQuery = string.Empty;
 
     [ObservableProperty]
-    private string _ndfBrowserStatus = "Select an NDF file and click Load from WARNO.";
+    private string _ndfBrowserStatus = "Select or filter any of WARNO's NDF files (or browse a local .ndf) and click Load.";
+
+    public ObservableCollection<string> FilteredNdfFiles { get; } = [];
+    public ObservableCollection<NdfFileTab> OpenNdfTabs { get; } = [];
+
+    [ObservableProperty]
+    private NdfFileTab? _activeNdfTab;
+
+    public bool HasOpenNdfTabs => OpenNdfTabs.Count > 0;
 
     [ObservableProperty]
     private string _newOverrideObject = string.Empty;
@@ -224,6 +246,22 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private string _newScenarioZoneScaleText = "100";
 
+    public IReadOnlyList<string> ScenarioMapSizes { get; } = ["SIZESMA", "SIZEMED", "SIZELAR"];
+    public IReadOnlyList<string> ScenarioDensities { get; } = ["DENSLOW", "DENSMED", "DENSHIGH"];
+    public ObservableCollection<string> ScenarioEnvironmentOptions { get; } = ["Auto (Source)"];
+
+    [ObservableProperty]
+    private string _newScenarioMapSize = "SIZEMED";
+
+    [ObservableProperty]
+    private string _newScenarioDensity = "DENSMED";
+
+    [ObservableProperty]
+    private bool _newScenarioHasRivers;
+
+    [ObservableProperty]
+    private string _newScenarioEnvironment = "Auto (Source)";
+
     [ObservableProperty]
     private string _scenarioScanStatus = "Click 'Scan WARNO Maps' to load installed skirmish scenarios.";
 
@@ -314,6 +352,7 @@ public sealed partial class StudioViewModel : ObservableObject
         _warnoPaths = warnoPaths;
         CommonNdfFiles=warnoPaths!=null && VanillaArchive.Exists(warnoPaths)
             ? vanillaArchive.ListNdfFiles(warnoPaths) : WarnoRulePresets.CommonNdfFiles;
+        ApplyNdfFileListFilter();
         AvailableMods = availableMods;
         _onClose = onClose;
 
@@ -391,11 +430,37 @@ public sealed partial class StudioViewModel : ObservableObject
 
     partial void OnSelectedNdfFileChanged(string value)
     {
+        if (ActiveNdfTab is not null && ActiveNdfTab.RelativePath.Equals(value, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
         _loadedNdfDocument=null;
         SelectedNdfObject=null;
         FilteredNdfObjects.Clear();
         SelectedObjectProperties.Clear();
         NewOverrideObject=NewOverrideProperty=NewOverrideValue=string.Empty;
+    }
+
+    partial void OnNdfFileFilterQueryChanged(string value) => ApplyNdfFileListFilter();
+
+    partial void OnSelectedMergeDecisionChanged(FileMergeDecision? value)
+    {
+        OnPropertyChanged(nameof(SelectedConflictDetail));
+        OnPropertyChanged(nameof(CanPromoteCompetingMod));
+    }
+
+    private void ApplyNdfFileListFilter()
+    {
+        FilteredNdfFiles.Clear();
+        var q = NdfFileFilterQuery.Trim();
+        var matches = string.IsNullOrEmpty(q)
+            ? CommonNdfFiles.Take(200)
+            : CommonNdfFiles.Where(f => f.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(200);
+        foreach (var f in matches) FilteredNdfFiles.Add(f);
+        if (FilteredNdfFiles.Count > 0 && !FilteredNdfFiles.Contains(SelectedNdfFile))
+        {
+            if (!string.IsNullOrEmpty(q)) SelectedNdfFile = FilteredNdfFiles[0];
+        }
     }
 
     partial void OnNdfSearchQueryChanged(string value) => ApplyNdfObjectFilter();
@@ -415,6 +480,18 @@ public sealed partial class StudioViewModel : ObservableObject
         NewScenarioMode = value.OtherMode;
         NewScenarioLobbyName = value.SuggestedLobbyName();
         NewScenarioPlayersText = value.DefaultPlayerSlots.ToString(CultureInfo.InvariantCulture);
+
+        var meta = _scenarioScanner.ReadMetadata(value.DefinitionDatPath);
+        NewScenarioMapSize = meta.MapSize;
+        NewScenarioDensity = meta.Density;
+        NewScenarioHasRivers = meta.HasRivers;
+        ScenarioEnvironmentOptions.Clear();
+        ScenarioEnvironmentOptions.Add("Auto (Source)");
+        foreach (var env in meta.Environments)
+        {
+            if (!ScenarioEnvironmentOptions.Contains(env)) ScenarioEnvironmentOptions.Add(env);
+        }
+        NewScenarioEnvironment = "Auto (Source)";
 
         foreach (var zone in _scenarioScanner.ReadZones(value.DetailsDatPath))
         {
@@ -584,6 +661,31 @@ public sealed partial class StudioViewModel : ObservableObject
         foreach (var item in items.Take(250))
         {
             FilteredMergeDecisions.Add(item);
+        }
+        SelectedMergeDecision = FilteredMergeDecisions.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private async Task PromoteCompetingModAsync()
+    {
+        if (SelectedMergeDecision is not { ParticipatingMods.Count: > 1 } decision) return;
+        var challenger = decision.ParticipatingMods.FirstOrDefault(m =>
+            !m.Equals(decision.WinningMod, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(challenger)) return;
+
+        var entry = SourceEntries.FirstOrDefault(s =>
+            s.ModName.Equals(challenger, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return;
+
+        var idx = SourceEntries.IndexOf(entry);
+        if (idx > 0)
+        {
+            SourceEntries.Move(idx, 0);
+            Project.Sources.Entries.Remove(entry);
+            Project.Sources.Entries.Insert(0, entry);
+            RefreshPlan();
+            StatusMessage = $"Promoted '{entry.ModName}' to #1 priority for '{Path.GetFileName(decision.RelativePath)}'. Re-analyzing...";
+            await AnalyzeMergePlanAsync();
         }
     }
 
@@ -886,14 +988,89 @@ public sealed partial class StudioViewModel : ObservableObject
             });
 
             if(path!=SelectedNdfFile.Trim()) return;
-            _loadedNdfDocument = doc;
-            ApplyNdfObjectFilter();
-            NdfBrowserStatus = $"Loaded {doc.Objects.Count} objects from {Path.GetFileName(path)}.";
+            OpenOrActivateTab(path, Path.GetFileName(path), doc, isLocalFile: false);
+            NdfBrowserStatus = $"Loaded {doc.Objects.Count} objects from {Path.GetFileName(path)} ({OpenNdfTabs.Count} tab(s) open).";
             StatusMessage = NdfBrowserStatus;
         }
         catch (Exception ex)
         {
             NdfBrowserStatus = $"Could not load NDF file: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task BrowseCustomNdfFileAsync()
+    {
+        var picked = await _dialogs.PickOpenFileAsync("Open Custom WARNO .ndf File", NdfFileFilter);
+        if (string.IsNullOrWhiteSpace(picked) || !File.Exists(picked)) return;
+
+        try
+        {
+            NdfBrowserStatus = $"Loading {Path.GetFileName(picked)}...";
+            var doc = await Task.Run(() => NdfParser.Parse(File.ReadAllText(picked)));
+            var relPath = picked;
+            var marker = "GameData" + Path.DirectorySeparatorChar;
+            var idx = picked.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0) relPath = picked[idx..].Replace('\\', '/');
+            OpenOrActivateTab(relPath, Path.GetFileName(picked) + " (Local)", doc, isLocalFile: true);
+            NdfBrowserStatus = $"Loaded {doc.Objects.Count} objects from local file {Path.GetFileName(picked)}.";
+            StatusMessage = NdfBrowserStatus;
+        }
+        catch (Exception ex)
+        {
+            NdfBrowserStatus = $"Could not parse local NDF file: {ex.Message}";
+        }
+    }
+
+    private void OpenOrActivateTab(string relativePath, string title, NdfDocument doc, bool isLocalFile)
+    {
+        var existing = OpenNdfTabs.FirstOrDefault(t => t.RelativePath.Equals(relativePath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            var idx = OpenNdfTabs.IndexOf(existing);
+            var updated = new NdfFileTab(relativePath, title, doc, isLocalFile);
+            OpenNdfTabs[idx] = updated;
+            SelectNdfTab(updated);
+            return;
+        }
+
+        var tab = new NdfFileTab(relativePath, title, doc, isLocalFile);
+        OpenNdfTabs.Add(tab);
+        OnPropertyChanged(nameof(HasOpenNdfTabs));
+        SelectNdfTab(tab);
+    }
+
+    [RelayCommand]
+    private void SelectNdfTab(NdfFileTab? tab)
+    {
+        if (tab is null) return;
+        ActiveNdfTab = tab;
+        SelectedNdfFile = tab.RelativePath;
+        _loadedNdfDocument = tab.Document;
+        SelectedNdfObject = null;
+        ApplyNdfObjectFilter();
+        NdfBrowserStatus = $"Active tab: {tab.Title} ({tab.Document.Objects.Count} objects).";
+    }
+
+    [RelayCommand]
+    private void CloseNdfTab(NdfFileTab? tab)
+    {
+        if (tab is null) return;
+        var wasActive = ReferenceEquals(ActiveNdfTab, tab);
+        OpenNdfTabs.Remove(tab);
+        OnPropertyChanged(nameof(HasOpenNdfTabs));
+        if (wasActive)
+        {
+            var next = OpenNdfTabs.LastOrDefault();
+            if (next is not null) SelectNdfTab(next);
+            else
+            {
+                ActiveNdfTab = null;
+                _loadedNdfDocument = null;
+                SelectedNdfObject = null;
+                FilteredNdfObjects.Clear();
+                SelectedObjectProperties.Clear();
+            }
         }
     }
 
@@ -984,6 +1161,10 @@ public sealed partial class StudioViewModel : ObservableObject
             TargetMode = NewScenarioMode,
             PlayerSlots = players,
             ZonePointScalePercent = scale,
+            MapSize = NewScenarioMapSize,
+            Density = NewScenarioDensity,
+            HasRivers = NewScenarioHasRivers,
+            EnvironmentSettings = NewScenarioEnvironment == "Auto (Source)" ? [] : [NewScenarioEnvironment],
             Zones = DiscoveredScenarioZones.Select(z => new ScenarioZoneOverride
             {
                 ZoneName = z.ZoneName,
