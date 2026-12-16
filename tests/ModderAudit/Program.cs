@@ -309,6 +309,9 @@ if(args.Length==1)
         Check($"only {category} factory units under category interpretation",()=>extra.Count==0);
     }
 }
+var liveWarno = args.Length == 1 ? new WarnoPaths(args[0], Path.Combine(args[0], "Mods"), "", "") : null;
+ExtendedChecks.Run(Check, Rejects, root.FullName, liveWarno);
+FullWorkflowE2E.Run(Check, liveWarno);
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed==0 ? 0 : 1;
 

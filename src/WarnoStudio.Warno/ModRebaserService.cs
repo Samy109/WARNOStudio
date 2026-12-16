@@ -55,13 +55,24 @@ public sealed class ModRebaserService
     public static string? FindVanillaNdfArchive(string warnoRoot, int revision)
     {
         if (revision <= 0) return null;
-        var revDir = Path.Combine(warnoRoot, "Data", "PC", revision.ToString());
-        if (!Directory.Exists(revDir)) return null;
+        var pcDir = Path.Combine(warnoRoot, "Data", "PC");
+        if (!Directory.Exists(pcDir)) return null;
 
-        foreach (var candidate in new[] { "NDF_Win.dat", "Glad.dat" })
+        var revName = revision.ToString();
+        var candidateDirs = new List<string> { Path.Combine(pcDir, revName) };
+        foreach (var parent in Directory.EnumerateDirectories(pcDir))
         {
-            var full = Path.Combine(revDir, candidate);
-            if (File.Exists(full)) return full;
+            var nested = Path.Combine(parent, revName);
+            if (Directory.Exists(nested)) candidateDirs.Add(nested);
+        }
+
+        foreach (var dir in candidateDirs.Where(Directory.Exists))
+        {
+            foreach (var candidate in new[] { "Game.dat", "NDF_Win.dat", "Glad.dat" })
+            {
+                var full = Path.Combine(dir, candidate);
+                if (File.Exists(full)) return full;
+            }
         }
         return null;
     }
