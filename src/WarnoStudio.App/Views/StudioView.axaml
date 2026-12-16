@@ -753,8 +753,11 @@
                   </ListBox>
 
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="2D Visual Node Canvas (Drag to Arrange, Click to Edit Parameters)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="Export .wmlgraph" FontSize="11" Command="{Binding ExportSelectedGraphWmlCommand}" />
+                    <TextBlock Text="2D Visual Node Canvas (Drag to Arrange, Click to Edit)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                      <Button Content="Import .wmlgraph" FontSize="11" Command="{Binding ImportSharedGraphsWmlCommand}" />
+                      <Button Content="Export .wmlgraph" FontSize="11" Command="{Binding ExportSelectedGraphWmlCommand}" />
+                    </StackPanel>
                   </Grid>
 
                   <Border BorderBrush="{StaticResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
@@ -765,10 +768,11 @@
                   </Border>
 
                   <!-- Inline Selected Node Parameter Editor -->
-                  <Grid ColumnDefinitions="1*,8,1.2*,8,Auto">
+                  <Grid ColumnDefinitions="1*,8,1.2*,8,Auto,8,Auto">
                     <TextBox Grid.Column="0" Text="{Binding EditNodeParamKey}" Watermark="Parameter key (e.g. value)" />
                     <TextBox Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="Parameter value (e.g. 40)" />
                     <Button Grid.Column="4" Classes="primary" Content="Apply Param" Command="{Binding ApplySelectedNodeParamCommand}" />
+                    <Button Grid.Column="6" Content="Delete Node" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
                   </Grid>
                 </StackPanel>
               </Border>

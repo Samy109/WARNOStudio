@@ -63,13 +63,25 @@ public sealed class ProjectStore
         Directory.CreateDirectory(RootDirectory);
         project.UpdatedUtc = DateTimeOffset.UtcNow;
 
+        var idPrefix = project.Id[..Math.Min(8, project.Id.Length)];
         var safeName = SanitizeFileName(project.Name);
-        var path = Path.Combine(RootDirectory, $"{safeName}_{project.Id[..Math.Min(8, project.Id.Length)]}{ProjectExtension}");
+        var path = Path.Combine(RootDirectory, $"{safeName}_{idPrefix}{ProjectExtension}");
         var tempPath = path + ".tmp";
 
         var json = JsonSerializer.Serialize(project, JsonOptions);
         File.WriteAllText(tempPath, json);
         File.Move(tempPath, path, overwrite: true);
+
+        // Remove any older file for the same project ID if the project was renamed.
+        var suffix = $"_{idPrefix}{ProjectExtension}";
+        foreach (var existing in Directory.EnumerateFiles(RootDirectory, "*" + suffix))
+        {
+            if (!string.Equals(existing, path, StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(existing); } catch { }
+            }
+        }
+
         return path;
     }
 

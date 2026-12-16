@@ -390,4 +390,27 @@ public sealed class CoreAndNdfTests
         Assert.Equal(template.Nodes.Count, reparsed.Nodes.Count);
         Assert.Equal(template.Edges.Count, reparsed.Edges.Count);
     }
+
+    [Fact]
+    public void ProjectStore_RenamingProject_DoesNotLeaveDuplicateFileBehind()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "WarnoRenameTest_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new ProjectStore(tempDir);
+            var project = new ModProject { Name = "Original Name" };
+            store.Save(project);
+
+            project.Name = "Renamed Modpack";
+            store.Save(project);
+
+            var loaded = store.LoadAll();
+            Assert.Single(loaded);
+            Assert.Equal("Renamed Modpack", loaded[0].Name);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

@@ -104,6 +104,10 @@ public sealed class ModBuilderService
         // If any compiled Workshop mods are in Base & Sources, stage a compiled combined payload cleanly.
         if (activeSources.Any(s => s.Kind == SourceModKind.WorkshopCompiled))
         {
+            if (activeRules.Count > 0 || activeOverrides.Count > 0)
+            {
+                log("NOTE: Compiled Workshop mods do not include raw .ndf source files; Layer 2 text rules/overrides only apply to Vanilla or Editable SDK bases.");
+            }
             await BuildCompiledCombinedModAsync(paths, project, modFolderName, activeSources, containedIds, log, ct);
             return;
         }

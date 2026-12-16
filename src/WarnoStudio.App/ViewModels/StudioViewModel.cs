@@ -909,6 +909,49 @@ public sealed partial class StudioViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void ImportSharedGraphsWml()
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WARNO Studio", "SharedGraphs");
+        if (!Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+            StatusMessage = $"Place .wmlgraph files in {dir} and click Import again.";
+            return;
+        }
+
+        var imported = 0;
+        foreach (var file in Directory.EnumerateFiles(dir, "*.wmlgraph"))
+        {
+            try
+            {
+                var graph = WmlGraphSerializer.Read(File.ReadAllText(file));
+                if (AiGraphs.Any(g => g.Name.Equals(graph.Name, StringComparison.OrdinalIgnoreCase))) continue;
+                AiLogicEnabled = true;
+                Project.AiLogic.Graphs.Add(graph);
+                AiGraphs.Add(graph);
+                SelectedRuntimeGraph = graph;
+                imported++;
+            }
+            catch
+            {
+                // Skip invalid or unsafe files.
+            }
+        }
+
+        RefreshPlan();
+        CanvasRevision++;
+        StatusMessage = imported == 0
+            ? $"No new .wmlgraph files found in {dir}."
+            : $"Imported {imported} .wmlgraph file(s) from SharedGraphs.";
+    }
+
+    [RelayCommand]
+    private void DeleteSelectedCanvasNode()
+    {
+        RemoveNodeFromSelectedGraph(SelectedCanvasNode);
+    }
+
+    [RelayCommand]
     private void ReadGameLog()
     {
         if (_warnoPaths is null)
@@ -1007,8 +1050,8 @@ public sealed partial class StudioViewModel : ObservableObject
         }
 
         LoaderStatusText = _runtimeLoader.IsInstalled(_warnoPaths)
-            ? "WarnoModLoader: Installed in WARNO"
-            : "WarnoModLoader: Not installed (Clean MP)";
+            ? "Loader: Installed"
+            : "Loader: Not Installed";
     }
 
     // --- Layer 5: Real SDK Build & Activate ---
@@ -1032,6 +1075,7 @@ public sealed partial class StudioViewModel : ObservableObject
         try
         {
             await _modBuilder.BuildAndActivateAsync(_warnoPaths, Project, AppendLog);
+            RefreshLoaderStatus();
             StatusMessage = $"Built and activated '{Project.Name}' in WARNO!";
         }
         catch (Exception ex)
