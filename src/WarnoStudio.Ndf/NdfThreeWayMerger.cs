@@ -30,11 +30,28 @@ public static class NdfThreeWayMerger
         var conflicts = new List<NdfMergeConflict>();
         if (primaryText == vanillaText) return new(secondaryText,secondaryText==vanillaText?0:1,conflicts);
         if (secondaryText == vanillaText || secondaryText==primaryText) return new(primaryText,1,conflicts);
-        static Dictionary<string,NdfObject> Index(string source) => NdfParser.Parse(source).Objects
-            .Where(o=>o.Name.Length>0).ToDictionary(o=>o.Name);
-        var baseline=Index(vanillaText);
-        var top=Index(primaryText);
-        var bottom=Index(secondaryText);
+        var docs=new[]{NdfParser.Parse(vanillaText),NdfParser.Parse(primaryText),NdfParser.Parse(secondaryText)};
+        static Dictionary<string,NdfObject>? Index(NdfDocument doc)
+        {
+            var map=new Dictionary<string,NdfObject>();
+            foreach(var o in doc.Objects.Where(o=>o.Name.Length>0)) if(!map.TryAdd(o.Name,o)) return null;
+            return map;
+        }
+        var baseline=Index(docs[0]);
+        var top=Index(docs[1]);
+        var bottom=Index(docs[2]);
+        if(docs.Any(d=>d.SkippedTokens>0) || baseline==null || top==null || bottom==null)
+        {
+            // The structure can't be trusted (unparsed tokens or duplicate names): merge line by line instead.
+            var lines=SequenceMerge.MergeLines(vanillaText,primaryText,secondaryText);
+            if(lines is { } merged)
+            {
+                for(int i=0;i<merged.Conflicts;i++) conflicts.Add(new("(file)","(lines)",primaryModName,"(primary lines)",secondaryModName,"(secondary lines)"));
+                return new(merged.Text,1,conflicts);
+            }
+            conflicts.Add(new("(file)","(file)",primaryModName,"(whole file)",secondaryModName,"(whole file)"));
+            return new(primaryText,0,conflicts);
+        }
         var edits=new List<(int Start,int End,string Text)>();
         var nl=primaryText.Contains("\r\n")?"\r\n":"\n";
         string Raw(string text,NdfObject? o)=>o==null?"":text[o.Start..o.End];
@@ -73,7 +90,7 @@ public static class NdfThreeWayMerger
                 if(old?.Value is NdfListValue lk && first?.Value is NdfListValue mk && second?.Value is NdfListValue nk
                     && !(lk.Items.Count==mk.Items.Count && mk.Items.Count==nk.Items.Count))
                 {
-                    if(!MergeKeyedList(name,path,lk,mk,nk)) Conflict(name,path,av,bv);
+                    if(!MergeKeyedList(name,path,lk,mk,nk) && !MergeListBySequence(name,path,lk,mk,nk)) Conflict(name,path,av,bv);
                     continue;
                 }
                 if(old?.Value is NdfListValue l && first?.Value is NdfListValue m && second?.Value is NdfListValue n
@@ -197,6 +214,61 @@ public static class NdfThreeWayMerger
             }
             return true;
         }
+        static string Norm(string s)=>System.Text.RegularExpressions.Regex.Replace(s,@"\s+"," ").Trim();
+        // Merges one list item that both mods edited in place, field by field, by merging it as a stand-alone object.
+        string? MergeItem(string name,string path,string o,string a,string b)
+        {
+            const string wrapper="__WarnoStudioMergeItem";
+            static NdfObject? AsObject(string text)
+            {
+                var doc=NdfParser.Parse(text);
+                return doc.SkippedTokens==0 && doc.Objects.Count==1 && !doc.Objects[0].IsAlias ? doc.Objects[0] : null;
+            }
+            var wo=$"{wrapper} is {o}"; var wa=$"{wrapper} is {a}"; var wb=$"{wrapper} is {b}";
+            var (x,y,z)=(AsObject(wo),AsObject(wa),AsObject(wb));
+            if(x==null || y==null || z==null || x.TypeName!=y.TypeName || y.TypeName!=z.TypeName) return null;
+            var nested=Merge(wo,primaryModName,wa,secondaryModName,wb);
+            if(!nested.MergedText.StartsWith(wrapper+" is ",StringComparison.Ordinal)) return null;
+            foreach(var c in nested.Conflicts) conflicts.Add(c with { ObjectName=name, PropertyName=$"{path}[{y.TypeName}].{c.PropertyName}" });
+            return nested.MergedText[(wrapper.Length+4)..];
+        }
+        // Item-by-item (diff3) merge for lists that can't be keyed: keeps both mods' insertions, removals and edits;
+        // only items both mods changed differently go to the primary. Rebuilds the list in the primary's layout.
+        bool MergeListBySequence(string name,string path,NdfListValue original,NdfListValue a,NdfListValue b)
+        {
+            var oi=original.Items.Select(i=>vanillaText[i.Start..i.End]).ToList();
+            var ai=a.Items.Select(i=>primaryText[i.Start..i.End]).ToList();
+            var bi=b.Items.Select(i=>secondaryText[i.Start..i.End]).ToList();
+            var merged=SequenceMerge.Merge<string>(oi,ai,bi,(x,y)=>Norm(x)==Norm(y),
+                (o,x,y)=>MergeItem(name,path,o,x,y),
+                h=>Conflict(name,path,string.Join(", ",h.Primary),string.Join(", ",h.Secondary)));
+            if(merged==null) return false;
+            int open=primaryText.IndexOf('[',a.Start);
+            int close=a.End-1;
+            if(open<0 || open>=close || primaryText[close]!=']') return false;
+            var inner=primaryText[(open+1)..close];
+            string text;
+            if(inner.Contains('\n'))
+            {
+                var closeLine=primaryText.LastIndexOf('\n',close-1)+1;
+                var closeIndent=primaryText[closeLine..close];
+                if(closeIndent.Any(c=>!char.IsWhiteSpace(c))) closeIndent="";
+                var itemIndent=closeIndent+"    ";
+                if(a.Items.Count>0)
+                {
+                    var first=a.Items[0].Start;
+                    var line=primaryText.LastIndexOf('\n',first-1)+1;
+                    var lead=primaryText[line..first];
+                    if(lead.All(char.IsWhiteSpace)) itemIndent=lead;
+                }
+                var trailing=a.Items.Count>0 && primaryText[a.Items[^1].End..close].TrimStart().StartsWith(',');
+                text=merged.Count==0 ? nl+closeIndent
+                    : nl+itemIndent+string.Join(","+nl+itemIndent,merged)+(trailing?",":"")+nl+closeIndent;
+            }
+            else text=string.Join(", ",merged);
+            edits.Add((open+1,close,text));
+            return true;
+        }
         foreach(var name in baseline.Keys.Union(bottom.Keys))
         {
             var orig=baseline.GetValueOrDefault(name);
@@ -215,6 +287,8 @@ public static class NdfThreeWayMerger
             else if(orig!=null && a!=null && b!=null && !orig.IsAlias && !a.IsAlias && !b.IsAlias &&
                     orig.TypeName==a.TypeName && orig.TypeName==b.TypeName)
                 MergeFields(name,"",orig,a,b,a.End-1);
+            else if(orig==null && a!=null && b!=null && !a.IsAlias && !b.IsAlias && a.TypeName==b.TypeName)
+                MergeFields(name,"",new NdfObject{TypeName=a.TypeName},a,b,a.End-1); // both mods added it: union of fields
             else Conflict(name,"(object)",left,right);
         }
         var output=new System.Text.StringBuilder();

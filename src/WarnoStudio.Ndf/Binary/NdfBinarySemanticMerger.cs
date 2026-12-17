@@ -80,26 +80,16 @@ public sealed class NdfBinarySemanticMerger
             }
         }
 
-        // 3-way merge anonymous top-level objects (ExportPath == null) by position/class when counts match,
-        // or union unique additions from all variants so edits to anonymous objects are never lost!
+        // Unnamed top-level objects have no key, so align them item by item (diff3) instead of by position:
+        // an object one mod inserts no longer shifts every later object onto the wrong partner.
         var vanAnon = vanilla?.TopLevel.Where(t => t.ExportPath is null).Select(t => t.Value).ToList() ?? [];
-        var varAnons = variants.Select(v => v.Database.TopLevel.Where(t => t.ExportPath is null).Select(t => t.Value).ToList()).ToList();
-        var topLevel = new List<NdfBinaryTopLevel>();
-        int maxAnon = Math.Max(vanAnon.Count, varAnons.Max(a => a.Count));
-        for (int idx = 0; idx < maxAnon; idx++)
-        {
-            var vObj = idx < vanAnon.Count ? vanAnon[idx] : null;
-            var modObjs = new List<(string Mod, NdfBinaryValue.Obj? Obj)>(variants.Count);
-            for (int m = 0; m < variants.Count; m++)
-            {
-                modObjs.Add((variants[m].ModName, idx < varAnons[m].Count ? varAnons[m][idx] : null));
-            }
-            var mergedAnon = MergeTopLevelObject($"<anon#{idx}>", vObj, modObjs);
-            if (mergedAnon is not null)
-            {
-                topLevel.Add(new NdfBinaryTopLevel(null, mergedAnon));
-            }
-        }
+        var anonMerged = FoldSequences(
+            "<anon>",
+            vanAnon,
+            variants.Select(v => (v.ModName, (IReadOnlyList<NdfBinaryValue.Obj>)v.Database.TopLevel
+                .Where(t => t.ExportPath is null).Select(t => t.Value).ToList())).ToList(),
+            (o, x, y, modX, modY) => MergeTopLevelObject("<anon>", o, [(modX, x), (modY, y)]) ?? x);
+        var topLevel = anonMerged.Select(o => new NdfBinaryTopLevel(null, o)).ToList();
 
         foreach (var path in exportOrder)
         {
@@ -334,6 +324,12 @@ public sealed class NdfBinarySemanticMerger
             return keyedResult;
         }
 
+        // Strategy 1b: modules and other object lists keyed by class name when each class appears once per list.
+        if (TryKeyList(vanilla, variants, o => o.ClassName, "class", out var classResult))
+        {
+            return classResult;
+        }
+
         // Strategy 2: If all variants kept the exact same length as vanilla, merge position-by-position
         if (vanilla is not null && variants.All(v => v.List.Items.Count == vanilla.Items.Count))
         {
@@ -378,6 +374,18 @@ public sealed class NdfBinarySemanticMerger
             }
             merged.AddRange(added);
             return new NdfBinaryValue.ListV(merged);
+        }
+
+        // Strategy 4: item-by-item (diff3) merge, keeping every mod's insertions, removals and edits;
+        // only items that two mods changed differently go to the higher-priority mod.
+        if (vanilla is not null)
+        {
+            var items = FoldSequences(
+                path,
+                vanilla.Items,
+                variants.Select(v => (v.Mod, v.List.Items)).ToList(),
+                (o, x, y, modX, modY) => MergeValue(path, o, [(modX, x), (modY, y)]) ?? x);
+            return new NdfBinaryValue.ListV(items);
         }
 
         // Fallback: primary list wins, record conflict
@@ -459,6 +467,72 @@ public sealed class NdfBinarySemanticMerger
 
         merged = new NdfBinaryValue.ListV(result);
         return true;
+    }
+
+    private bool TryKeyList(
+        NdfBinaryValue.ListV? vanilla,
+        List<(string Mod, NdfBinaryValue.ListV List)> variants,
+        Func<NdfBinaryValue.Obj, string> keyOf,
+        string label,
+        out NdfBinaryValue.ListV merged)
+    {
+        merged = default!;
+        var lists = (vanilla is null ? [] : new[] { vanilla }).Concat(variants.Select(v => v.List)).ToList();
+        if (lists.All(l => l.Items.Count == 0) || !lists.All(l => l.Items.All(i => i is NdfBinaryValue.Obj))) return false;
+        if (!lists.All(l => l.Items.Select(i => keyOf((NdfBinaryValue.Obj)i)).Distinct(StringComparer.Ordinal).Count() == l.Items.Count)) return false;
+
+        Dictionary<string, NdfBinaryValue.Obj> Index(NdfBinaryValue.ListV? list) =>
+            list?.Items.Cast<NdfBinaryValue.Obj>().ToDictionary(keyOf, StringComparer.Ordinal) ?? new(StringComparer.Ordinal);
+        var vanMap = Index(vanilla);
+        var modMaps = variants.Select(v => Index(v.List)).ToList();
+        var order = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var list in lists)
+            foreach (NdfBinaryValue.Obj item in list.Items)
+                if (seen.Add(keyOf(item))) order.Add(keyOf(item));
+
+        var result = new List<NdfBinaryValue>(order.Count);
+        foreach (var key in order)
+        {
+            vanMap.TryGetValue(key, out var vanObj);
+            var vals = variants.Select((v, i) => (v.Mod, (NdfBinaryValue?)modMaps[i].GetValueOrDefault(key))).ToList();
+            var item = MergeValue($"[{label}={key}]", vanObj, vals);
+            if (item is not null) result.Add(item);
+        }
+        merged = new NdfBinaryValue.ListV(result);
+        return true;
+    }
+
+    /// <summary>
+    /// diff3-merges each mod's version of a sequence into the result, highest priority first, so every mod's
+    /// changes are kept and overlapping changes are decided by load order.
+    /// </summary>
+    private List<T> FoldSequences<T>(
+        string path,
+        IReadOnlyList<T> vanilla,
+        List<(string Mod, IReadOnlyList<T> Items)> variants,
+        Func<T, T, T, string, string, T> mergeItem) where T : NdfBinaryValue
+    {
+        IReadOnlyList<T> result = variants[0].Items;
+        var resultMod = variants[0].Mod;
+        foreach (var (mod, items) in variants.Skip(1))
+        {
+            var winner = resultMod;
+            var merged = SequenceMerge.Merge<T>(vanilla, result, items, (x, y) => NdfBinaryValue.Same(x, y),
+                (o, x, y) => mergeItem(o, x, y, winner, mod),
+                h => _conflicts.Add(new BinaryNdfConflict(path, winner, [mod],
+                    $"{h.Primary.Count} item(s) kept over {h.Secondary.Count} from {mod}")));
+            if (merged is null)
+            {
+                _conflicts.Add(new BinaryNdfConflict(path, winner, [mod], "sequence too different to align"));
+                continue;
+            }
+            result = merged;
+            resultMod = winner;
+        }
+        foreach (var (mod, items) in variants)
+            if (!items.SequenceEqual(vanilla)) _changedBy.Add(mod);
+        return result.ToList();
     }
 
     private static bool HasUniqueItems(IReadOnlyList<NdfBinaryValue> items)
