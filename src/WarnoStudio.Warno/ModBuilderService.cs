@@ -324,6 +324,8 @@ public sealed class ModBuilderService
                             }
                         }
 
+                        if (File.Exists(dest) && !File.ReadAllBytes(dest).AsSpan().SequenceEqual(File.ReadAllBytes(file)))
+                            log($"    {rel}: also changed by a lower-priority mod and can't be merged; keeping {src.ModName}");
                         File.Copy(file, dest, overwrite: true);
                     }
                 }
@@ -452,18 +454,48 @@ public sealed class ModBuilderService
                     else File.Copy(delta.FullPath, target, overwrite: true);
                     writtenByMod[delta.RelativePath] = src.ModName;
                 }
-                else if (delta.FullPath!=null && File.Exists(target) && delta.Kind!=DeltaKind.Added && delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase) && File.Exists(backup))
+                else if (delta.FullPath!=null && File.Exists(target))
                 {
-                    var vanillaText = File.ReadAllText(backup);
+                    // Base is the vanilla original, or empty when the file is new in both mods.
+                    var baseBytes = File.Exists(backup) ? File.ReadAllBytes(backup) : [];
+                    var primaryBytes = File.ReadAllBytes(target);
+                    var secondaryBytes = File.ReadAllBytes(delta.FullPath);
+                    var name = Path.GetFileName(target);
+                    if (secondaryBytes.AsSpan().SequenceEqual(primaryBytes) || secondaryBytes.AsSpan().SequenceEqual(baseBytes)) continue;
+                    if (primaryBytes.AsSpan().SequenceEqual(baseBytes))
+                    {
+                        File.WriteAllBytes(target, secondaryBytes);
+                        log($"    {name}: only {src.ModName} changed it; using its version");
+                        continue;
+                    }
+                    if (!IsText(baseBytes) || !IsText(primaryBytes) || !IsText(secondaryBytes))
+                    {
+                        log($"    {name}: binary file changed by both {primaryModName} and {src.ModName}; keeping {primaryModName} (higher priority)");
+                        continue;
+                    }
+                    var vanillaText = File.Exists(backup) ? File.ReadAllText(backup) : "";
                     var primaryText = File.ReadAllText(target);
                     var secondaryText = File.ReadAllText(delta.FullPath);
-                    var merge = NdfThreeWayMerger.Merge(vanillaText, primaryModName, primaryText, src.ModName, secondaryText);
-                    File.WriteAllText(target, merge.MergedText);
-                    log($"    3-way merged {Path.GetFileName(target)} ({merge.MergedPropertyCount} props, {merge.Conflicts.Count} conflict(s) won by {primaryModName})");
+                    if (delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var merge = NdfThreeWayMerger.Merge(vanillaText, primaryModName, primaryText, src.ModName, secondaryText);
+                        File.WriteAllText(target, merge.MergedText);
+                        log($"    3-way merged {name} ({merge.MergedPropertyCount} change(s), {merge.Conflicts.Count} conflict(s) won by {primaryModName})");
+                        foreach (var c in merge.Conflicts.Take(20))
+                            log($"      conflict {c.ObjectName} {c.PropertyName}: kept {c.WinningMod}");
+                    }
+                    else if (SequenceMerge.MergeLines(vanillaText, primaryText, secondaryText) is { } lines)
+                    {
+                        File.WriteAllText(target, lines.Text);
+                        log($"    line-merged {name} ({lines.Conflicts} conflicting region(s) won by {primaryModName})");
+                    }
+                    else log($"    {name}: versions too different to line-merge; keeping {primaryModName} (higher priority)");
                 }
             }
         }
     }
+
+    private static bool IsText(byte[] bytes) => Array.IndexOf(bytes, (byte)0) < 0;
 
     private static async Task UpgradeModIfGamePatchedAsync(
         string pythonExe,
