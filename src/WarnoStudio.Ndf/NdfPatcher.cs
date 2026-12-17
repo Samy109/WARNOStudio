@@ -65,6 +65,12 @@ public static partial class NdfPatcher
         return tag || obj.Name.Split('_').Contains(term,StringComparer.OrdinalIgnoreCase);
     }
 
+    private static bool IsPlainName(string path)
+    {
+        path=path.Trim();
+        return !path.Contains('.') && !path.Contains('[');
+    }
+
     private static Func<string,bool> Selector(string path)
     {
         path=path.Trim();
@@ -107,19 +113,26 @@ public static partial class NdfPatcher
         Func<NdfObject,bool> matches,Func<NdfValue,string,string> change)
     {
         var select=Selector(path);
+        var plainName=IsPlainName(path);
         var edits=new List<RuleEditPreview>();
         var result=new StringBuilder();
         int cursor=0;
         foreach(var obj in NdfParser.Parse(text).Objects)
         {
             if(obj.IsAlias || obj.Name.Length==0 || !matches(obj)) continue;
-            foreach(var (field,v) in Fields(obj))
+            var hits=Fields(obj).Where(f=>f.Value.Start>=cursor && select(f.Path)).ToList();
+            // A bare property name matches every field ending in that name (e.g. MaxSpeedInKmph in two
+            // helicopter modules). Flag it so the preview shows that more than one field changes.
+            var warning=plainName && hits.Count>1
+                ? $"'{path.Trim()}' matches {hits.Count} fields in this object: {string.Join(", ",hits.Select(h=>h.Path))}. Use a full path to target one."
+                : null;
+            foreach(var (field,v) in hits)
             {
-                if(v.Start<cursor || !select(field)) continue;
+                if(v.Start<cursor) continue;
                 var old=text[v.Start..v.End];
                 var next=change(v,old);
                 if(old==next) continue;
-                edits.Add(new(name,file,obj.Name,field,old,next,v.Line));
+                edits.Add(new(name,file,obj.Name,field,old,next,v.Line,warning));
                 result.Append(text,cursor,v.Start-cursor).Append(next);
                 cursor=v.End;
             }

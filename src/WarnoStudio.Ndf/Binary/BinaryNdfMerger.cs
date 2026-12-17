@@ -43,9 +43,9 @@ public static class BinaryNdfInspector
     /// <summary>
     /// Compares two compiled EUG0/CNDF databases against a vanilla baseline (when available).
     /// - If only one mod diverged from vanilla, selects that mod's database automatically.
-    /// - If both diverged in completely disjoint TOC chunks (e.g., one edited STRG/LOC and one edited OBJT),
-    ///   rebuilds a merged logical container keeping both sets of chunk changes!
-    /// - If both modified the same chunk (e.g., OBJT), primary wins by priority and conflicting chunks are reported.
+    /// - Otherwise runs an object-level semantic merge.
+    /// - If the semantic merge fails, the primary file is kept unchanged and the lost secondary changes
+    ///   are reported as a conflict (raw chunks are never spliced between files).
     /// </summary>
     public static BinaryNdfMergeSummary MergeCompiledDatabases(
         byte[]? vanillaBytes,
@@ -111,13 +111,8 @@ public static class BinaryNdfInspector
 
         var pri = NdfBinaryContainer.Decompress(primaryBytes);
         var sec = NdfBinaryContainer.Decompress(secondaryBytes);
-        var van = vanillaBytes is not null && NdfBinaryContainer.IsBinaryNdf(vanillaBytes)
-            ? NdfBinaryContainer.Decompress(vanillaBytes)
-            : null;
 
         var shared = pri.Chunks.Keys.Intersect(sec.Chunks.Keys, StringComparer.OrdinalIgnoreCase).ToList();
-        var priChanged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var secChanged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var differing = new List<string>();
 
         foreach(var tag in pri.Chunks.Keys.Union(sec.Chunks.Keys).Except(shared))
@@ -133,43 +128,13 @@ public static class BinaryNdfInspector
             {
                 differing.Add(tag);
             }
-
-            if (van is not null && van.Chunks.ContainsKey(tag))
-            {
-                var vSpan = GetChunkSpan(van, tag);
-                if (!pSpan.SequenceEqual(vSpan)) priChanged.Add(tag);
-                if (!sSpan.SequenceEqual(vSpan)) secChanged.Add(tag);
-            }
         }
 
-        // If we have vanilla and only secondary changed a chunk that primary left at vanilla (and same size), patch it in!
-        if (van is not null && secChanged.Count > 0 && shared.Count==pri.Chunks.Count && shared.Count==sec.Chunks.Count)
-        {
-            var nonConflictingFromSec = secChanged.Where(t => !priChanged.Contains(t)).ToList();
-            if (nonConflictingFromSec.Count > 0)
-            {
-                var mergedLogical = (byte[])pri.LogicalBytes.Clone();
-                var patchedAny = false;
-                foreach (var tag in nonConflictingFromSec)
-                {
-                    var pChunk = pri.Chunks[tag];
-                    var sChunk = sec.Chunks[tag];
-                    if (pChunk.Size == sChunk.Size && pChunk.Offset >= NdfBinaryContainer.HeaderSize)
-                    {
-                        Buffer.BlockCopy(sec.LogicalBytes, (int)sChunk.Offset, mergedLogical, (int)pChunk.Offset, (int)sChunk.Size);
-                        patchedAny = true;
-                        notes.Add($"Merged non-conflicting chunk [{tag}] from {secondaryMod} into {primaryMod}.");
-                    }
-                }
-
-                if (patchedAny)
-                {
-                    var bodyAfterHeader = mergedLogical.AsSpan(NdfBinaryContainer.HeaderSize).ToArray();
-                    var repacked = NdfBinaryContainer.Compress(bodyAfterHeader, pri.TocOffset);
-                    return new BinaryNdfMergeSummary(true, repacked, shared.Count, differing, notes);
-                }
-            }
-        }
+        // Never splice raw chunks between compiled files: chunks reference each other by index
+        // (strings, classes, objects), so a spliced file can load yet silently mean something else.
+        // When the semantic merge cannot run, keep the primary file intact and report the conflict.
+        // Reaching here means both inputs differ from each other and from vanilla, so the secondary's changes are lost.
+        notes.Add($"CONFLICT: semantic merge failed, so changes from {secondaryMod} in this compiled file were NOT merged; {primaryMod} is kept unchanged.");
 
         notes.Add(differing.Count == 0
             ? $"Logical chunks match between {primaryMod} and {secondaryMod}; keeping {primaryMod}."
