@@ -949,6 +949,9 @@ public sealed partial class StudioViewModel : ObservableObject
             PreviewSummary = edits.Count == 0
                 ? "0 matches found. Check your Target Filter and Property Name."
                 : $"{edits.Count} edits across {edits.Select(e=>(e.RelativeNdfPath,e.ObjectName)).Distinct().Count()} objects.";
+            var multiHit=edits.Where(e=>e.HasWarning).Select(e=>(e.RelativeNdfPath,e.ObjectName)).Distinct().Count();
+            if(multiHit>0)
+                PreviewSummary+=$" ⚠ In {multiHit} object(s) a plain property name changed more than one field — check the rows marked ⚠.";
             StatusMessage = PreviewSummary;
         }
         catch (Exception ex)

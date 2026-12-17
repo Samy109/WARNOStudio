@@ -77,7 +77,11 @@ public sealed record RuleEditPreview(
     string PropertyName,
     string OldValue,
     string NewValue,
-    int LineNumber);
+    int LineNumber,
+    string? Warning = null)
+{
+    public bool HasWarning => !string.IsNullOrEmpty(Warning);
+}
 
 public static class WarnoRulePresets
 {

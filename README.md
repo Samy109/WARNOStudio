@@ -123,6 +123,8 @@ One unified build pipeline for every active layer of your project.
 | `src/WarnoStudio.Ndf` | 100%-coverage NDF text tokenizer, AST, parser/writer (verified on all 4,966 vanilla `.ndf` files), `NdfPatcher`, `NdfThreeWayMerger`, `EntityCreatorService`, `CrossFileIntegrityChecker`, and full binary `EUG0/CNDF` (`.txn` / `.ndfbin`) codec (`NdfBinaryCodec`) + semantic 3-way merger (`NdfBinarySemanticMerger`) |
 | `src/WarnoStudio.Warno` | Windows Steam/Registry `WarnoLocator`, `IniDocument`, `ModScanner`, `EdatArchive` (v2/v3), `VanillaArchive`, `SourceDeltaAnalyzer`, `MergePlannerService`, `ModRebaserService`, `VersionMigrationService`, `UnitPictureAtlas`, `ScenarioScanner`/`ScenarioBuilder`, `RuntimeLoaderService`, `ActivatedModsService`, and `ModBuilderService` |
 | `src/WarnoStudio.App` | Avalonia 11 Fluent desktop UI (MVVM via `CommunityToolkit.Mvvm`), custom 2D `NodeCanvasControl`, and bundled `WarnoModLoader` assets |
+| `tests/WarnoStudio.Tests` | xUnit suite for the patcher, text/binary mergers, integrity checks and core services (not part of the release) |
+| `tests/ModderAudit` | Console audit that drives full modder workflows against a local WARNO install (not part of the release) |
 
 ---
 
@@ -134,10 +136,14 @@ Requires the **.NET SDK** (`.NET 11.0` / Windows x64).
 # Build
 dotnet build
 
+# Run the unit tests
+dotnet test tests/WarnoStudio.Tests
+
 # Launch the desktop app
 dotnet run --project src/WarnoStudio.App
 
-# Build a self-contained Windows x64 release zip (no .NET install required for end users)
+# Build a self-contained Windows x64 release zip (no .NET install required for end users).
+# Only the app project is published; the test projects never ship.
 powershell -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 

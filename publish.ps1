@@ -1,4 +1,5 @@
 # Builds a self-contained single-folder Windows x64 release of WARNO Studio (no .NET install required).
+# Publishes only src/WarnoStudio.App; the projects under tests/ are never included in the release.
 param(
     [string]$OutputDir = "$PSScriptRoot\publish\WARNO-Studio-win-x64"
 )

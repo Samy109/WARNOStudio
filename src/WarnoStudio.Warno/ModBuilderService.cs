@@ -211,6 +211,15 @@ public sealed class ModBuilderService
             log($"Applied {totalEdits} additive/rule/override edit(s).");
         }
 
+        log("Checking that new NDF references resolve across files...");
+        var unresolved=CheckBuildReferences(modSourceDir,ct);
+        if(unresolved.Count>0)
+        {
+            foreach(var issue in unresolved.Take(50)) log($"  [Error] {issue.Scope}: {issue.Message}");
+            throw new InvalidDataException($"{unresolved.Count} unresolved NDF reference(s). The game would fail to generate or load this mod."+
+                Environment.NewLine+string.Join(Environment.NewLine,unresolved.Take(10).Select(i=>$"{i.Scope}: {i.Message}")));
+        }
+
         log("Running Eugen GenerateMod.py (this may take a few minutes)...");
         await RunSdkScriptAsync(pythonExe, paths, "GenerateMod.py", ["WARNO", modFolderName], modSourceDir, log, ct);
 
@@ -493,6 +502,48 @@ public sealed class ModBuilderService
         {
             throw new FileNotFoundException("SDK migration requires UpdateMod.py. Existing project preserved.");
         }
+    }
+
+    /// <summary>
+    /// Every reference that this build added to a file (rules, overrides, clones, merged source mods) must resolve to
+    /// a name defined somewhere in the mod's NDF tree (its vanilla base copy included).
+    /// </summary>
+    private static IReadOnlyList<IntegrityIssue> CheckBuildReferences(string modSourceDir,CancellationToken ct)
+    {
+        var originalsDir=Path.Combine(modSourceDir,OriginalsFolder);
+        var changed=new List<(string Path,string OriginalText,string FinalText)>();
+        if(Directory.Exists(originalsDir))
+        {
+            foreach(var backup in Directory.EnumerateFiles(originalsDir,"*.ndf",SearchOption.AllDirectories))
+            {
+                var rel=Path.GetRelativePath(originalsDir,backup);
+                var target=Path.Combine(modSourceDir,rel);
+                if(!File.Exists(target)) continue;
+                var original=File.ReadAllText(backup);
+                var final=File.ReadAllText(target);
+                if(original!=final) changed.Add((rel.Replace('\\','/'),original,final));
+            }
+        }
+        var addedList=Path.Combine(modSourceDir,"warnostudio-added.txt");
+        if(File.Exists(addedList))
+        {
+            foreach(var rel in File.ReadAllLines(addedList).Where(l=>l.EndsWith(".ndf",StringComparison.OrdinalIgnoreCase)))
+            {
+                var target=Path.Combine(modSourceDir,rel.Replace('/',Path.DirectorySeparatorChar));
+                if(File.Exists(target)) changed.Add((rel,"",File.ReadAllText(target)));
+            }
+        }
+        if(changed.Count==0) return [];
+
+        var defined=new HashSet<string>(StringComparer.Ordinal);
+        var originalsPrefix=Path.GetFullPath(originalsDir)+Path.DirectorySeparatorChar;
+        foreach(var file in Directory.EnumerateFiles(modSourceDir,"*.ndf",SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            if(Path.GetFullPath(file).StartsWith(originalsPrefix,StringComparison.OrdinalIgnoreCase)) continue;
+            foreach(var name in CrossFileIntegrityChecker.DefinedNames(File.ReadAllText(file))) defined.Add(name);
+        }
+        return CrossFileIntegrityChecker.CheckReferences(changed,defined);
     }
 
     private static void RestoreOriginals(string modSourceDir)

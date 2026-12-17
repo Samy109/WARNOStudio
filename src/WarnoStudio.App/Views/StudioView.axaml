@@ -385,7 +385,7 @@
                                   CornerRadius="6"
                                   Padding="10,6"
                                   Margin="0,0,0,4">
-                            <Grid ColumnDefinitions="1.5*,1*,1.2*">
+                            <Grid ColumnDefinitions="1.5*,1*,1.2*" RowDefinitions="Auto,Auto">
                               <TextBlock Grid.Column="0" Text="{Binding ObjectName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
                               <TextBlock Grid.Column="1" Text="{Binding PropertyName}" Foreground="{StaticResource StudioTextMutedBrush}" FontSize="12" />
                               <TextBlock Grid.Column="2" FontSize="12">
@@ -393,6 +393,11 @@
                                 <Run Text="  →  " Foreground="{StaticResource StudioAccentBrush}" />
                                 <Run Text="{Binding NewValue}" Foreground="{StaticResource StudioSuccessBrush}" FontWeight="SemiBold" />
                               </TextBlock>
+                              <TextBlock Grid.Row="1" Grid.ColumnSpan="3"
+                                         IsVisible="{Binding HasWarning}"
+                                         Text="{Binding Warning, StringFormat='⚠ {0}'}"
+                                         Foreground="{StaticResource StudioWarningBrush}"
+                                         FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </Grid>
                           </Border>
                         </DataTemplate>

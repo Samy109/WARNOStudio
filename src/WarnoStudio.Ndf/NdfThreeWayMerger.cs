@@ -70,6 +70,12 @@ public static class NdfThreeWayMerger
                     MergeFields(name,path+".",x.Object,y.Object,z.Object,y.End-1);
                     continue;
                 }
+                if(old?.Value is NdfListValue lk && first?.Value is NdfListValue mk && second?.Value is NdfListValue nk
+                    && !(lk.Items.Count==mk.Items.Count && mk.Items.Count==nk.Items.Count))
+                {
+                    if(!MergeKeyedList(name,path,lk,mk,nk)) Conflict(name,path,av,bv);
+                    continue;
+                }
                 if(old?.Value is NdfListValue l && first?.Value is NdfListValue m && second?.Value is NdfListValue n
                     && l.Items.Count==m.Items.Count && m.Items.Count==n.Items.Count)
                 {
@@ -90,6 +96,106 @@ public static class NdfThreeWayMerger
                 }
                 Conflict(name,path,av,bv);
             }
+        }
+        // Merges lists whose lengths differ by matching items on a key instead of by position:
+        // objects by type name (ModulesDescriptors), named declarations by name, MAP entries by key,
+        // and non-numeric values (TagSet strings, ~/ references) by value, so the list behaves as a set.
+        // Returns false when items can't be keyed uniquely; the caller then reports a whole-list conflict.
+        bool MergeKeyedList(string name,string path,NdfListValue original,NdfListValue a,NdfListValue b)
+        {
+            Dictionary<string,NdfValue>? Keyed(NdfListValue list,string text)
+            {
+                var map=new Dictionary<string,NdfValue>(StringComparer.Ordinal);
+                foreach(var item in list.Items)
+                {
+                    string? key=item switch
+                    {
+                        NdfObjectValue o when o.Object.TypeName.Length>0 => o.Object.TypeName,
+                        NdfDeclarationValue d => d.Name+" is",
+                        NdfTupleValue t when list.IsMap && t.Elements.Count==2 => text[t.Elements[0].Start..t.Elements[0].End],
+                        NdfPrimitiveValue p when !double.TryParse(p.Raw,System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture,out _) => p.Raw,
+                        _ => null
+                    };
+                    if(key==null || !map.TryAdd(key,item)) return null;
+                }
+                return map;
+            }
+            if(original.IsMap!=a.IsMap || a.IsMap!=b.IsMap) return false;
+            var ok=Keyed(original,vanillaText); var mk=Keyed(a,primaryText); var nk=Keyed(b,secondaryText);
+            if(ok==null || mk==null || nk==null) return false;
+            string T(string text,NdfValue v)=>text[v.Start..v.End];
+            void RemoveItem(NdfValue v)
+            {
+                int end=v.End;
+                while(end<primaryText.Length && char.IsWhiteSpace(primaryText[end])) end++;
+                if(end<primaryText.Length && primaryText[end]==',') { edits.Add((v.Start,end+1,"")); return; }
+                int start=v.Start-1;
+                while(start>a.Start && char.IsWhiteSpace(primaryText[start])) start--;
+                edits.Add((primaryText[start]==',' ? start : v.Start,v.End,""));
+            }
+            foreach(var (key,u) in ok)
+            {
+                mk.TryGetValue(key,out var v);
+                nk.TryGetValue(key,out var w);
+                var before=T(vanillaText,u);
+                var itemPath=$"{path}[{key}]";
+                if(w==null)
+                {
+                    if(v==null) continue;
+                    if(T(primaryText,v)==before) RemoveItem(v);
+                    else Conflict(name,itemPath,T(primaryText,v),"(removed)");
+                    continue;
+                }
+                var right=T(secondaryText,w);
+                if(v==null)
+                {
+                    if(right!=before) Conflict(name,itemPath,"(removed)",right);
+                    continue;
+                }
+                var left=T(primaryText,v);
+                if(right==before || left==right) continue;
+                if(left==before) edits.Add((v.Start,v.End,right));
+                else if(u is NdfObjectValue d && v is NdfObjectValue e && w is NdfObjectValue f &&
+                    d.Object.TypeName==e.Object.TypeName && e.Object.TypeName==f.Object.TypeName)
+                    MergeFields(name,itemPath+".",d.Object,e.Object,f.Object,v.End-1);
+                else Conflict(name,itemPath,left,right);
+            }
+            var added=nk.Where(x=>!ok.ContainsKey(x.Key)).ToList();
+            foreach(var (key,w) in added.Where(x=>mk.ContainsKey(x.Key)))
+                if(T(primaryText,mk[key])!=T(secondaryText,w))
+                    Conflict(name,$"{path}[{key}]",T(primaryText,mk[key]),T(secondaryText,w));
+            var inserts=added.Where(x=>!mk.ContainsKey(x.Key)).Select(x=>T(secondaryText,x.Value)).ToList();
+            if(inserts.Count>0)
+            {
+                // Insert after the primary's last item (and its trailing comma, if any), before the closing bracket.
+                int close=a.End-1;
+                int pos=close;
+                while(pos>a.Start && char.IsWhiteSpace(primaryText[pos-1])) pos--;
+                var prev=primaryText[pos-1];
+                var multiline=primaryText.AsSpan(a.Start,a.End-a.Start).Contains('\n');
+                string separator;
+                if(multiline)
+                {
+                    var anchor=a.Items.Count>0 ? a.Items[0].Start : close;
+                    var lineStart=primaryText.LastIndexOf('\n',Math.Max(anchor-1,0))+1;
+                    var indent=new string(primaryText.AsSpan(lineStart,anchor-lineStart).ToArray().TakeWhile(char.IsWhiteSpace).ToArray());
+                    if(a.Items.Count==0) indent+="    ";
+                    separator=nl+indent;
+                }
+                else separator=" ";
+                var sb=new System.Text.StringBuilder();
+                var needComma=prev!='[' && prev!=',';
+                foreach(var item in inserts)
+                {
+                    if(needComma) sb.Append(',');
+                    sb.Append(separator).Append(item);
+                    needComma=true;
+                }
+                if(prev==',' && multiline) sb.Append(',');
+                edits.Add((pos,pos,sb.ToString()));
+            }
+            return true;
         }
         foreach(var name in baseline.Keys.Union(bottom.Keys))
         {
