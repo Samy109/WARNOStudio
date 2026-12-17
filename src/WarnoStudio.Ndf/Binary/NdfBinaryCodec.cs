@@ -243,12 +243,17 @@ public sealed class NdfBinaryReader
             topLevel.Add(new NdfBinaryTopLevel(exportPath, BuildObject(index)));
         }
 
+        // Some shipped files carry objects nothing references (left over by the game's compiler). No object or
+        // other file can reach them, so they are dropped; they are still decoded to make sure the file is well-formed.
+        var orphans = 0;
         for (int i = 0; i < _built.Length; i++)
         {
-            if (_built[i] is null) throw new InvalidDataException($"Object {i} is not reachable from TOPO.");
+            if (_built[i] is not null) continue;
+            BuildObject(i);
+            orphans++;
         }
 
-        return new NdfBinaryDatabase(topLevel, _owners);
+        return new NdfBinaryDatabase(topLevel, _owners) { DroppedOrphans = orphans };
     }
 
     private NdfBinaryValue.Obj BuildObject(int index)

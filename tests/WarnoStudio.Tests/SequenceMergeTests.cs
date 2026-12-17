@@ -173,4 +173,23 @@ public sealed class SequenceMergeTests
         Assert.Equal(Int(1), objs[1].Get("V"));
         Assert.Equal(Int(5), objs[2].Get("V"));
     }
+
+    [Fact]
+    public void Export_deleted_by_patch_but_used_by_mod_is_kept_and_saves()
+    {
+        var carriage = Obj("TMissileCarriage", ("Count", Int(2)));
+        var unit = Obj("TEntityDescriptor", ("Carriage", new NdfBinaryValue.ExportRef("$/GFX/Carriage_Old")), ("Speed", Int(50)));
+        var old = Db(new("$/GFX/Carriage_Old", carriage), new("$/GFX/Unit", unit));
+        // The mod changes the unit (still using the old carriage); the patch deletes the carriage and edits the unit elsewhere.
+        var mod = Db(new("$/GFX/Carriage_Old", carriage),
+            new("$/GFX/Unit", Obj("TEntityDescriptor", ("Carriage", new NdfBinaryValue.ExportRef("$/GFX/Carriage_Old")), ("Speed", Int(80)))));
+        var patch = Db(new NdfBinaryTopLevel("$/GFX/Unit", unit));
+
+        var merged = NdfBinarySemanticMerger.Merge(old, [new BinaryNdfVariant("Mod", mod), new BinaryNdfVariant("WARNO", patch)]);
+
+        Assert.Contains(merged.Database.TopLevel, t => t.ExportPath == "$/GFX/Carriage_Old");
+        Assert.Contains(merged.Conflicts, c => c.Path == "$/GFX/Carriage_Old");
+        var reloaded = NdfBinaryDatabase.Load(merged.Database.SaveWithDebugInfo().Database);
+        Assert.Equal(2, reloaded.TopLevel.Count);
+    }
 }

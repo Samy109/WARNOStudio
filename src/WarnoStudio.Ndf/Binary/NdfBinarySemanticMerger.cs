@@ -91,6 +91,7 @@ public sealed class NdfBinarySemanticMerger
             (o, x, y, modX, modY) => MergeTopLevelObject("<anon>", o, [(modX, x), (modY, y)]) ?? x);
         var topLevel = anonMerged.Select(o => new NdfBinaryTopLevel(null, o)).ToList();
 
+        var mergedExports = new Dictionary<string, NdfBinaryValue.Obj>(StringComparer.Ordinal);
         foreach (var path in exportOrder)
         {
             vanillaExports.TryGetValue(path, out var vanObj);
@@ -102,10 +103,49 @@ public sealed class NdfBinarySemanticMerger
             }
 
             var mergedObj = MergeTopLevelObject(path, vanObj, modValues);
-            if (mergedObj is not null)
+            if (mergedObj is not null) mergedExports[path] = mergedObj;
+        }
+
+        // One side deleting an export that the merged result still uses (a game patch removes a weapon a mod's unit
+        // still fires) would leave a dangling reference: keep the definition, from the highest-priority side that has it.
+        var pending = new Queue<NdfBinaryValue>(topLevel.Select(t => (NdfBinaryValue)t.Value).Concat(mergedExports.Values));
+        var seen = new HashSet<NdfBinaryValue>(ReferenceEqualityComparer.Instance);
+        while (pending.Count > 0)
+        {
+            var value = pending.Dequeue();
+            switch (value)
             {
-                topLevel.Add(new NdfBinaryTopLevel(path, mergedObj));
+                case NdfBinaryValue.ExportRef er when !mergedExports.ContainsKey(er.Path):
+                {
+                    var restoredFrom = variants.Select((v, i) => (v.ModName, Obj: variantExports[i].GetValueOrDefault(er.Path)))
+                        .FirstOrDefault(x => x.Obj is not null);
+                    var restored = restoredFrom.Obj ?? vanillaExports.GetValueOrDefault(er.Path);
+                    if (restored is null) break; // missing everywhere: nothing to restore
+                    mergedExports[er.Path] = restored;
+                    _conflicts.Add(new BinaryNdfConflict(er.Path, restoredFrom.ModName ?? "vanilla", [],
+                        "kept: removed by one side but still referenced"));
+                    pending.Enqueue(restored);
+                    break;
+                }
+                case NdfBinaryValue.Obj obj when seen.Add(obj):
+                    foreach (var f in obj.Fields) pending.Enqueue(f.Value);
+                    break;
+                case NdfBinaryValue.ListV list:
+                    foreach (var item in list.Items) pending.Enqueue(item);
+                    break;
+                case NdfBinaryValue.MapV map:
+                    foreach (var e in map.Entries) { pending.Enqueue(e.Key); pending.Enqueue(e.Value); }
+                    break;
+                case NdfBinaryValue.Pair pair:
+                    pending.Enqueue(pair.First);
+                    pending.Enqueue(pair.Second);
+                    break;
             }
+        }
+
+        foreach (var path in exportOrder)
+        {
+            if (mergedExports.TryGetValue(path, out var obj)) topLevel.Add(new NdfBinaryTopLevel(path, obj));
         }
 
         return new NdfBinaryDatabase(topLevel, owners);

@@ -290,6 +290,9 @@ public sealed class NdfBinaryDatabase
     public IReadOnlyList<NdfBinaryTopLevel> TopLevel { get; }
     public IReadOnlyDictionary<NdfBinaryPropKey, string> PropertyOwners { get; }
 
+    /// <summary>Objects in the file that nothing referenced; they are not kept.</summary>
+    public int DroppedOrphans { get; init; }
+
     public NdfBinaryDatabase(
         IReadOnlyList<NdfBinaryTopLevel> topLevel,
         IReadOnlyDictionary<NdfBinaryPropKey, string> propertyOwners)

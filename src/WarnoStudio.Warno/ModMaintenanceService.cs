@@ -9,6 +9,8 @@ public sealed record ModpackHealthStatus(
     bool IsOutdated,
     IReadOnlyList<string> Reasons);
 
+public sealed record SdkModStatus(string Name, string Folder);
+
 /// <summary>
 /// Checks built WARNO Studio projects for game/Workshop updates, cleanly deletes built mods
 /// (from WARNO\Mods, Saved Games\...\mod, and ActivatedMods), and supports conflict-free
@@ -112,6 +114,119 @@ public sealed class ModMaintenanceService
         }
 
         return new ModpackHealthStatus(project, modName, true, reasons.Count > 0, reasons);
+    }
+
+    private static readonly string[] SdkSystemFolders = ["ModData", "Utils", "ExampleAssets"];
+
+    /// <summary>
+    /// Your own SDK mods in WARNO\Mods whose base.zip is from an older WARNO. Eugen's GenerateMod refuses these with
+    /// "Mod outdated. Update required." Mods WARNO Studio builds are left out: they are rebuilt from their project.
+    /// </summary>
+    public IReadOnlyList<SdkModStatus> FindOutdatedSdkMods(WarnoPaths paths)
+    {
+        var currentZip = VanillaArchive.GetBaseZipPath(paths);
+        if (!File.Exists(currentZip) || !Directory.Exists(paths.ModsRoot)) return [];
+        var currentHash = SourceDeltaAnalyzer.Sha256File(currentZip);
+
+        var result = new List<SdkModStatus>();
+        foreach (var dir in Directory.EnumerateDirectories(paths.ModsRoot))
+        {
+            var name = Path.GetFileName(dir);
+            if (SdkSystemFolders.Contains(name, StringComparer.OrdinalIgnoreCase) ||
+                name.Contains(".warnostudio-", StringComparison.OrdinalIgnoreCase) ||
+                File.Exists(Path.Combine(dir, BuildFiles.Marker)))
+                continue;
+            var modZip = Path.Combine(dir, "base.zip");
+            if (!File.Exists(modZip) ||
+                !(Directory.Exists(Path.Combine(dir, "GameData")) || Directory.Exists(Path.Combine(dir, "CommonData"))))
+                continue;
+            if (!SourceDeltaAnalyzer.Sha256File(modZip).Equals(currentHash, StringComparison.Ordinal))
+                result.Add(new SdkModStatus(name, dir));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Brings an SDK mod made on an older WARNO up to the installed one, like Eugen's UpdateMod but without leaving
+    /// conflict markers: the mod's own changes are re-applied to the current game files (where the mod and the patch
+    /// changed the same value, the mod's value is kept). The mod's files are backed up first.
+    /// </summary>
+    public async Task<string> UpdateSdkModAsync(WarnoPaths paths, SdkModStatus mod, Action<string> log, CancellationToken ct = default)
+    {
+        var currentZip = VanillaArchive.GetBaseZipPath(paths);
+        var folder = mod.Folder;
+        var backup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "WARNO Studio", "Backups",
+            $"{mod.Name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        log($"Backing up {mod.Name} to {backup}...");
+        CopyModFiles(folder, backup, ct);
+
+        var src = new SourceModEntry { ModName = mod.Name, Kind = SourceModKind.EditableLocal, LocalPath = folder };
+        var deltas = new SourceDeltaAnalyzer().Analyze(folder, ct);
+        var work = Path.Combine(Path.GetTempPath(), "WarnoStudio-update-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var rebased = ModBuilderService.RebaseEditableDeltas(src, deltas, currentZip, work, log, ct);
+            var workPrefix = Path.GetFullPath(work) + Path.DirectorySeparatorChar;
+            foreach (var d in rebased.Where(d => d.FullPath is not null &&
+                         Path.GetFullPath(d.FullPath).StartsWith(workPrefix, StringComparison.OrdinalIgnoreCase)))
+                File.Copy(d.FullPath!, ModFile(folder, d.RelativePath), overwrite: true);
+
+            // Files the patch removed from the game: the mod's edited copy would point at things that no longer exist.
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(currentZip))
+            {
+                var current = zip.Entries.Select(e => e.FullName.Replace('\\', '/').TrimStart('/'))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var d in deltas.Where(d => d.Kind == DeltaKind.Modified && !current.Contains(d.RelativePath)))
+                {
+                    File.Delete(ModFile(folder, d.RelativePath));
+                    log($"  {d.RelativePath} no longer exists in WARNO; removed (your edited copy is in the backup).");
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(work)) Directory.Delete(work, recursive: true);
+        }
+
+        // The rest of what Eugen's UpdateMod does: fresh scripts, new base, stale generated output cleared.
+        foreach (var bat in Directory.EnumerateFiles(Path.GetDirectoryName(currentZip)!, "*.bat"))
+            File.Copy(bat, Path.Combine(folder, Path.GetFileName(bat)), overwrite: true);
+        foreach (var stale in new[] { "Gen", "base" })
+        {
+            var dir = Path.Combine(folder, stale);
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+        var tmp = Path.Combine(folder, "base.zip.tmp");
+        File.Copy(currentZip, tmp, overwrite: true);
+        File.Move(tmp, Path.Combine(folder, "base.zip"), overwrite: true);
+
+        var python = new PythonLocator().Find(paths.ModsRoot, log);
+        await ModBuilderService.RunSdkScriptAsync(python, paths, "CreateAssetDefinitionFiles.py", [mod.Name], folder, log, ct);
+        log($"{mod.Name} is up to date with WARNO.");
+        return backup;
+    }
+
+    private static string ModFile(string folder, string relative)
+    {
+        var full = Path.GetFullPath(Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar)));
+        if (!full.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Path outside the mod: {relative}");
+        return full;
+    }
+
+    private static void CopyModFiles(string source, string target, CancellationToken ct)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        foreach (var dir in Directory.EnumerateDirectories(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = Path.GetFileName(dir);
+            if (name.Equals("base", StringComparison.OrdinalIgnoreCase) || name.Equals("Gen", StringComparison.OrdinalIgnoreCase)) continue;
+            if (File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
+            CopyModFiles(dir, Path.Combine(target, name), ct);
+        }
     }
 
     public void DeleteBuiltMod(WarnoPaths paths, ModProject project, Action<string>? log = null)

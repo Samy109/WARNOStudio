@@ -107,7 +107,12 @@ public sealed class ModBuilderService
     private async Task BuildAsync(WarnoPaths paths, ModProject project, Action<string> log, CancellationToken ct,bool activate)
     {
         var modFolderName = SanitizeModName(project.Name);
-        var activeSources = project.Sources.Entries.Where(e => e.Enabled).ToList();
+        // Copies, with the revision read from each mod's current files: the project keeps the one seen when the mod was added.
+        var activeSources = project.Sources.Entries.Where(e => e.Enabled).Select(e => new SourceModEntry
+        {
+            ModName = e.ModName, Kind = e.Kind, WorkshopId = e.WorkshopId, LocalPath = e.LocalPath,
+            ModGenVersion = CurrentModGenVersion(paths, e) ?? e.ModGenVersion
+        }).ToList();
         var activeRules = project.Data.SimpleRules.Where(r => r.Enabled).ToList();
         var activeOverrides = project.Data.NdfOverrides.Where(o => o.Enabled).ToList();
         var activeAdditives = project.Data.AdditiveOperations.Where(a => a.Enabled).ToList();
@@ -134,8 +139,19 @@ public sealed class ModBuilderService
             if(!Directory.Exists(source.LocalPath))
                 throw new InvalidOperationException($"Missing source {source.ModName}.");
             var revision=MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
-            if(compiled && revision!=null && source.ModGenVersion is >0 && source.ModGenVersion!=revision)
-                throw new InvalidOperationException($"Update {source.ModName} for revision {revision} before combining. Compiled files cannot be migrated safely.");
+            if(compiled)
+            {
+                if(revision!=null && source.ModGenVersion is >0 && source.ModGenVersion!=revision)
+                {
+                    if(!project.Sources.AutoMigrateOlderVersions)
+                        throw new InvalidOperationException($"'{source.ModName}' was built for WARNO revision {source.ModGenVersion} (installed: {revision}). "+
+                            "Turn on 'Auto-migrate older versions' so WARNO Studio rebases it, or update the mod itself.");
+                    if(ModRebaserService.FindVanillaNdfArchive(paths.WarnoRoot,source.ModGenVersion.Value,exactOnly:true) is null)
+                        throw new InvalidOperationException($"'{source.ModName}' was built for WARNO revision {source.ModGenVersion} (installed: {revision}), "+
+                            $"and that revision's game data is no longer on disk, so it can't be rebased. Update the mod itself first.");
+                    log($"'{source.ModName}' targets WARNO revision {source.ModGenVersion}; it will be rebased to {revision}.");
+                }
+            }
             if(compiled && !MergePlannerService.RuntimeFolders.Select(f=>Path.Combine(source.LocalPath,f))
                 .Any(f=>Directory.Exists(f) && Directory.EnumerateFiles(f,"*",SearchOption.AllDirectories).Any()))
                 throw new InvalidDataException($"No runtime files in {source.ModName}.");
@@ -193,7 +209,7 @@ public sealed class ModBuilderService
             // Conflict-free WARNO patch migration: if ModData\base.zip changed since this mod was created,
             // restore untouched pre-patch originals first (zero merge conflicts!), run UpdateMod.py,
             // and clear originals so fresh post-patch baselines are saved before re-applying the project's profile.
-            await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, project.Sources.AutoMigrateOlderVersions, log, ct);
+            await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, log, ct);
         }
 
         log("Restoring clean baseline files before re-applying profile rules...");
@@ -276,10 +292,10 @@ public sealed class ModBuilderService
                 }
 
                 // Automatically rebase outdated Workshop mods across WARNO revisions when enabled
-                if (project.Sources.AutoMigrateOlderVersions && src.Kind == SourceModKind.WorkshopCompiled && rebaseReport.InstalledRevision > 0)
+                if (rebaseReport.InstalledRevision > 0 && src.ModGenVersion is > 0 && src.ModGenVersion != rebaseReport.InstalledRevision)
                 {
-                    var rebasedRoot = _rebaser.TryRebaseCompiledMod(paths, src, sourceRoot, rebaseReport.InstalledRevision, log);
-                    if (rebasedRoot is not null) sourceRoot = rebasedRoot;
+                    sourceRoot = _rebaser.TryRebaseCompiledMod(paths, src, sourceRoot, rebaseReport.InstalledRevision, log)
+                        ?? throw new InvalidOperationException($"Could not rebase '{src.ModName}' from WARNO revision {src.ModGenVersion} to {rebaseReport.InstalledRevision}.");
                 }
 
                 log($"  Staging '{src.ModName}'...");
@@ -361,6 +377,19 @@ public sealed class ModBuilderService
         }
     }
 
+    private static int? CurrentModGenVersion(WarnoPaths paths, SourceModEntry src)
+    {
+        var root = ResolveCompiledPayloadRoot(paths, src);
+        var ini = root is null ? null : Path.Combine(root, "Config.ini");
+        if (ini is null || !File.Exists(ini)) return null;
+        try
+        {
+            var rev = IniDocument.Load(ini).GetInt("Properties", "ModGenVersion", -1);
+            return rev > 0 ? rev : null;
+        }
+        catch { return null; }
+    }
+
     private static string? ResolveCompiledPayloadRoot(WarnoPaths paths, SourceModEntry src)
     {
         if (src.Kind == SourceModKind.EditableLocal)
@@ -425,11 +454,16 @@ public sealed class ModBuilderService
         // Track which mod wrote each file first (highest priority first) so secondary editable NDFs 3-way merge cleanly.
         var writtenByMod = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        var currentBaseZip = Path.Combine(modSourceDir, "base.zip");
+        var rebaseDir = Path.Combine(Path.GetTempPath(), "WarnoStudio-rebase-" + Guid.NewGuid().ToString("N"));
+        try
+        {
         foreach (var src in sources)
         {
             if (string.IsNullOrWhiteSpace(src.LocalPath) || !Directory.Exists(src.LocalPath)) continue;
             var deltas = _deltaAnalyzer.Analyze(src.LocalPath, ct);
             log($"  {src.ModName}: {deltas.Count} changed file(s)");
+            deltas = RebaseEditableDeltas(src, deltas, currentBaseZip, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log, ct);
 
             foreach (var delta in deltas)
             {
@@ -493,6 +527,115 @@ public sealed class ModBuilderService
                 }
             }
         }
+        }
+        finally
+        {
+            if (Directory.Exists(rebaseDir)) Directory.Delete(rebaseDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// An editable mod made on an older WARNO keeps that version's vanilla text in every file it touched. Re-applies
+    /// its own changes (mod file vs its own base.zip) onto the current game's files, so the patch's changes survive;
+    /// where the mod and the patch changed the same value, the mod's value is kept.
+    /// </summary>
+    public static IReadOnlyList<SourceDelta> RebaseEditableDeltas(
+        SourceModEntry src,
+        IReadOnlyList<SourceDelta> deltas,
+        string currentBaseZip,
+        string workDir,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        var modBaseZip = Path.Combine(src.LocalPath!, "base.zip");
+        if (!File.Exists(currentBaseZip) || !File.Exists(modBaseZip) ||
+            SourceDeltaAnalyzer.Sha256File(modBaseZip) == SourceDeltaAnalyzer.Sha256File(currentBaseZip))
+            return deltas;
+
+        log($"  {src.ModName} was made on an older WARNO; re-applying its changes to the current game files...");
+        using var oldZip = System.IO.Compression.ZipFile.OpenRead(modBaseZip);
+        using var newZip = System.IO.Compression.ZipFile.OpenRead(currentBaseZip);
+        static Dictionary<string, System.IO.Compression.ZipArchiveEntry> Index(System.IO.Compression.ZipArchive zip)
+        {
+            var map = new Dictionary<string, System.IO.Compression.ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in zip.Entries)
+                if (!string.IsNullOrEmpty(e.Name)) map.TryAdd(e.FullName.Replace('\\', '/').TrimStart('/'), e);
+            return map;
+        }
+        static byte[] Read(System.IO.Compression.ZipArchiveEntry e)
+        {
+            using var s = e.Open();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        static string Decode(byte[] bytes) => new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, true).ReadToEnd();
+        var oldEntries = Index(oldZip);
+        var newEntries = Index(newZip);
+
+        var result = new List<SourceDelta>(deltas.Count);
+        int rebased = 0, kept = 0, conflicts = 0;
+        foreach (var delta in deltas)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (delta.Kind != DeltaKind.Modified || delta.FullPath is null ||
+                !oldEntries.TryGetValue(delta.RelativePath, out var oldEntry))
+            {
+                result.Add(delta);
+                continue;
+            }
+            var modBytes = File.ReadAllBytes(delta.FullPath);
+            var oldBytes = Read(oldEntry);
+            byte[]? newBytes = newEntries.TryGetValue(delta.RelativePath, out var newEntry) ? Read(newEntry) : null;
+            if (newBytes is null || newBytes.AsSpan().SequenceEqual(oldBytes))
+            {
+                // The patch didn't touch this file (or removed it): the mod's file is already right.
+                result.Add(delta);
+                continue;
+            }
+            if (!IsText(modBytes) || !IsText(oldBytes) || !IsText(newBytes))
+            {
+                log($"    {delta.RelativePath}: binary file changed by both {src.ModName} and the WARNO update; keeping {src.ModName}'s");
+                kept++;
+                result.Add(delta);
+                continue;
+            }
+
+            var oldText = Decode(oldBytes);
+            var modText = File.ReadAllText(delta.FullPath);
+            var newText = Decode(newBytes);
+            string merged;
+            if (delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase))
+            {
+                var m = NdfThreeWayMerger.Merge(oldText, src.ModName, modText, "WARNO update", newText);
+                merged = m.MergedText;
+                conflicts += m.Conflicts.Count;
+                foreach (var c in m.Conflicts.Take(10))
+                    log($"    {delta.RelativePath}: {c.ObjectName} {c.PropertyName} changed by both; kept {src.ModName}'s");
+            }
+            else if (SequenceMerge.MergeLines(oldText, modText, newText) is { } lines)
+            {
+                merged = lines.Text;
+                conflicts += lines.Conflicts;
+            }
+            else
+            {
+                log($"    {delta.RelativePath}: too different from the current game to rebase; keeping {src.ModName}'s file");
+                kept++;
+                result.Add(delta);
+                continue;
+            }
+
+            var outPath = Path.Combine(workDir, delta.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+            File.WriteAllText(outPath, merged);
+            result.Add(delta with { FullPath = outPath });
+            rebased++;
+        }
+        log($"  {src.ModName}: rebased {rebased} file(s) onto the current game" +
+            (conflicts > 0 ? $"; {conflicts} value(s) changed by both kept as the mod has them" : "") +
+            (kept > 0 ? $"; {kept} file(s) kept as-is" : "") + ".");
+        return result;
     }
 
     private static bool IsText(byte[] bytes) => Array.IndexOf(bytes, (byte)0) < 0;
@@ -502,7 +645,6 @@ public sealed class ModBuilderService
         WarnoPaths paths,
         string modSourceDir,
         string modFolderName,
-        bool allowMigration,
         Action<string> log,
         CancellationToken ct)
     {
@@ -514,7 +656,8 @@ public sealed class ModBuilderService
         var modHash = SourceDeltaAnalyzer.Sha256File(modBase);
         if (currentHash.Equals(modHash, StringComparison.Ordinal)) return;
 
-        if (!allowMigration) throw new InvalidOperationException("SDK migration disabled. Update the project base first.");
+        // The output mod is WARNO Studio's own: its edits are re-applied from the project after the update,
+        // so updating the SDK baseline is always safe, whatever the source-migration setting says.
         log("WARNO patch detected (base.zip changed): restoring clean originals to avoid UpdateMod conflicts...");
         RestoreOriginals(modSourceDir);
 
@@ -529,6 +672,8 @@ public sealed class ModBuilderService
         {
             log("Running Eugen UpdateMod.py on clean baseline (conflict-free)...");
             await RunSdkScriptAsync(pythonExe, paths, "UpdateMod.py", [modFolderName], modSourceDir, log, ct);
+            if (!SourceDeltaAnalyzer.Sha256File(modBase).Equals(currentHash, StringComparison.Ordinal))
+                throw new InvalidOperationException("Eugen UpdateMod.py finished but the mod's base.zip still doesn't match the game's, so GenerateMod would refuse it as outdated.");
         }
         else
         {
@@ -691,7 +836,7 @@ public sealed class ModBuilderService
         return totalEdits;
     }
 
-    private static async Task RunSdkScriptAsync(
+    internal static async Task RunSdkScriptAsync(
         string pythonExe,
         WarnoPaths paths,
         string scriptName,

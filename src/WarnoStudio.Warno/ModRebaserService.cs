@@ -24,7 +24,7 @@ public sealed class ModRebaserService
         var outdated = new List<string>();
         var notes = new List<string>();
 
-        foreach (var src in sources.Where(s => s.Enabled && s.Kind == SourceModKind.WorkshopCompiled))
+        foreach (var src in sources.Where(s => s.Enabled && s.Kind != SourceModKind.EditableLocal))
         {
             if (installed > 0 && src.ModGenVersion is not null && src.ModGenVersion > 0 && src.ModGenVersion != installed)
             {
@@ -61,7 +61,11 @@ public sealed class ModRebaserService
         var safeId = new string((source.WorkshopId ?? source.ModName).Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
         var cacheDir = Path.Combine(paths.SavedModsRoot, RebaseCacheFolder, $"{safeId}-{source.ModGenVersion}-to-{installedRevision}");
         var doneMarker = Path.Combine(cacheDir, ".rebased-ok");
-        if (File.Exists(doneMarker))
+        // The author can update a mod without changing its revision: the cache is only reused for the same files.
+        var files = Directory.EnumerateFiles(sourcePayloadRoot, "*", SearchOption.AllDirectories).ToList();
+        var stamp = $"{source.ModGenVersion}->{installedRevision}|{files.Count}|{files.Sum(f => new FileInfo(f).Length)}|" +
+                    $"{(files.Count == 0 ? 0 : files.Max(f => File.GetLastWriteTimeUtc(f).Ticks))}";
+        if (File.Exists(doneMarker) && File.ReadAllText(doneMarker) == stamp)
         {
             log?.Invoke($"  Using cached rebased copy of '{source.ModName}' (ModGen {source.ModGenVersion} → {installedRevision}).");
             return cacheDir;
@@ -144,7 +148,7 @@ public sealed class ModRebaserService
         foreach (var (k, v) in configHashes) ini.Set("Config", k, v);
         ini.Save(configPath);
 
-        File.WriteAllText(doneMarker, $"{source.ModGenVersion}->{installedRevision}");
+        File.WriteAllText(doneMarker, stamp);
         log?.Invoke($"  Rebased {rebasedCount} compiled database(s) for '{source.ModName}'" +
                     (droppedProps.Count > 0 ? $" (stripped {droppedProps.Count} removed schema property type(s))." : "."));
         return cacheDir;
