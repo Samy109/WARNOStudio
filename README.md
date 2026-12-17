@@ -16,7 +16,7 @@ Instead of five disconnected tools with separate outputs, **WARNO Studio** is bu
 
 ## Download & Quick Start
 
-1. Download `WARNO-Studio-v1.1.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
+1. Download `WARNO-Studio-v1.2.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
 2. Extract anywhere and run `WarnoStudio.App.exe`.
 3. WARNO Studio automatically detects your Steam WARNO installation and installed Workshop / local SDK mods (or you can point it to any custom WARNO folder with **Set Folder**).
 4. Click **+ New Mod Project** to start from Vanilla, or **Quick Combine** to layer existing mods immediately.
@@ -33,7 +33,10 @@ Manage all your `.warnoproject.json` projects alongside every installed Steam Wo
 
 - **Automatic Steam/Registry WARNO detection** plus a manual folder picker fallback (**Set Folder**).
 - **Native Windows Import / Export** for sharing whole `.warnoproject.json` projects in one click.
-- **Check Outdated & Update Outdated:** Scans built projects against the installed WARNO revision, `ModData\base.zip` hash, and Workshop source timestamps, then cleanly rebuilds outdated modpacks (restoring untouched originals before `UpdateMod.py` so WARNO patches never cause merge conflicts, then re-applying your profile on top).
+- **Check Outdated & Update Outdated:** Finds everything a WARNO patch left behind and updates it:
+  - **Your SDK mods in `WARNO\Mods`** whose `base.zip` is older than the game's (the ones Eugen's GenerateMod rejects with "Mod outdated"). Each is backed up to `Documents\WARNO Studio\Backups`, then its changes are re-applied onto the current game files. Where the mod and the patch changed the same value, the mod's value is kept, and no conflict markers are left behind.
+  - **Modpacks built by WARNO Studio**, which are rebuilt on the new SDK base with your profile re-applied.
+  - **Compiled Workshop sources built for an older WARNO**, which are rebased at build time against that version's game data from `Data\PC\<revision>`. Anything the patch deleted but the mod still uses is kept. A mod whose version is no longer on disk is reported by name.
 - **Clean Built:** Removes a built mod from `WARNO\Mods`, `Saved Games\EugenSystems\WARNO\mod`, and `ActivatedMods` in one click.
 
 ![Home — Mod Library & Workspace](docs/screenshots/home.png)

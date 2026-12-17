@@ -28,6 +28,7 @@ public sealed partial class HomeViewModel : ObservableObject
     private bool _isUpdatingOutdated;
 
     public ObservableCollection<ModpackHealthStatus> OutdatedModpacks { get; } = [];
+    public ObservableCollection<SdkModStatus> OutdatedSdkMods { get; } = [];
 
     [ObservableProperty]
     private string _warnoStatusTitle = "Searching for WARNO...";
@@ -190,35 +191,61 @@ public sealed partial class HomeViewModel : ObservableObject
             return;
         }
 
+        OutdatedSdkMods.Clear();
         var statuses = _maintenance.CheckAll(DetectedPaths, Projects);
         foreach (var st in statuses.Where(s => s.IsOutdated))
         {
             OutdatedModpacks.Add(st);
         }
+        foreach (var mod in _maintenance.FindOutdatedSdkMods(DetectedPaths))
+        {
+            OutdatedSdkMods.Add(mod);
+        }
 
-        LibraryNotice = OutdatedModpacks.Count == 0
-            ? $"All {statuses.Count(s => s.IsBuilt)} built modpack(s) are up to date with WARNO."
-            : $"Found {OutdatedModpacks.Count} outdated modpack(s) — click 'Update Outdated' to cleanly rebuild & re-apply profiles.";
+        var found = new List<string>();
+        if (OutdatedModpacks.Count > 0) found.Add($"{OutdatedModpacks.Count} modpack(s): {string.Join(", ", OutdatedModpacks.Select(m => m.Project.Name))}");
+        if (OutdatedSdkMods.Count > 0) found.Add($"{OutdatedSdkMods.Count} SDK mod(s) in WARNO\\Mods: {string.Join(", ", OutdatedSdkMods.Select(m => m.Name))}");
+        LibraryNotice = found.Count == 0
+            ? $"Everything is up to date with WARNO ({statuses.Count(s => s.IsBuilt)} built modpack(s) checked)."
+            : $"Outdated: {string.Join("; ", found)}. Click 'Update Outdated' to update them.";
     }
 
     [RelayCommand]
     private async Task UpdateOutdatedModpacksAsync()
     {
         if (DetectedPaths is null || IsUpdatingOutdated) return;
-        if (OutdatedModpacks.Count == 0)
+        if (OutdatedModpacks.Count == 0 && OutdatedSdkMods.Count == 0)
         {
             FindOutdatedModpacks();
-            if (OutdatedModpacks.Count == 0) return;
+            if (OutdatedModpacks.Count == 0 && OutdatedSdkMods.Count == 0) return;
         }
 
         IsUpdatingOutdated = true;
         var updated = 0;
         var failed = 0;
         var targets = OutdatedModpacks.ToList();
+        var sdkTargets = OutdatedSdkMods.ToList();
         var log=new List<string>();
 
         try
         {
+            // SDK mods first: a modpack may use one as a source.
+            foreach (var mod in sdkTargets)
+            {
+                LibraryNotice = $"Updating '{mod.Name}' to the current WARNO...";
+                try
+                {
+                    await _maintenance.UpdateSdkModAsync(DetectedPaths, mod, log.Add);
+                    updated++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    log.Add($"{mod.Name}: {ex.Message}");
+                    LibraryNotice = $"Failed updating '{mod.Name}': {ex.Message}";
+                }
+            }
+
             foreach (var status in targets)
             {
                 LibraryNotice = $"Updating '{status.Project.Name}' (conflict-free baseline + profile re-apply)...";
@@ -239,8 +266,8 @@ public sealed partial class HomeViewModel : ObservableObject
             var logPath=Path.Combine(Path.GetTempPath(),$"WarnoStudio-update-{Guid.NewGuid():N}.log");
             await File.WriteAllLinesAsync(logPath,log);
             LibraryNotice = failed == 0
-                ? $"Updated {updated} outdated modpack(s) cleanly."
-                : $"Updated {updated} modpack(s); {failed} failed. Log: {logPath}";
+                ? $"Updated {updated} mod(s). Backups of updated SDK mods are in Documents\\WARNO Studio\\Backups. Log: {logPath}"
+                : $"Updated {updated} mod(s); {failed} failed. Log: {logPath}";
         }
         finally
         {
