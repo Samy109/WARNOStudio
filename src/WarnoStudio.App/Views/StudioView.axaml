@@ -72,6 +72,15 @@
                     <TextBlock Classes="h3" Text="Your mod stack" />
                     <TextBlock Classes="hint" Text="Top of the list has the highest priority." />
                   </StackPanel>
+                  <ItemsControl ItemsSource="{Binding SourceStatusNotes}" IsVisible="{Binding HasSourceStatusNotes}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <Border Classes="row" Margin="0,0,0,8" Padding="14,10" BorderBrush="#5A4520">
+                          <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource StudioTextSecondaryBrush}" />
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                   <Border Classes="empty" IsVisible="{Binding HasNoSourceEntries}">
                     <TextBlock Classes="hint" Text="No mods yet: this project builds from vanilla WARNO. Add mods from the list on the right." />
                   </Border>

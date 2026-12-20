@@ -1,3 +1,4 @@
+using WarnoStudio.Ndf;
 using System.Security.Cryptography;
 using WarnoStudio.Core.Models;
 using WarnoStudio.Ndf.Binary;
@@ -169,6 +170,113 @@ public sealed class ModRebaserService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Learns exactly what an outdated Workshop mod changed, by comparing its compiled databases with the game's
+    /// databases of the revision it was built for (WARNO keeps each old revision's data under Data\PC\&lt;revision&gt;).
+    /// Returns null when that revision's data is not on disk or the mod ships no compiled databases.
+    /// </summary>
+    public static NdfModChangeSet? LearnModChanges(string warnoRoot, string modRoot, int modRevision, Action<string>? log = null)
+    {
+        var oldArchivePath = FindVanillaNdfArchive(warnoRoot, modRevision, exactOnly: true);
+        if (oldArchivePath is null) return null;
+        var genNdf = Path.Combine(modRoot, "Gen", "NDF");
+        if (!Directory.Exists(genNdf)) return null;
+        var archive = new EdatArchive(oldArchivePath);
+        var isTxn = oldArchivePath.EndsWith("Transactions.dat", StringComparison.OrdinalIgnoreCase);
+        var set = new NdfModChangeSet();
+        var unnamedChanged = new Dictionary<string, List<NdfChangeNode>>(StringComparer.OrdinalIgnoreCase);
+        var unnamedTotal = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var databases = 0;
+        foreach (var file in Directory.EnumerateFiles(genNdf, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(modRoot, file);
+            if (!NdfBinaryLayout.IsDatabase(rel)) continue;
+            var modBytes = File.ReadAllBytes(file);
+            if (!NdfBinaryContainer.IsBinaryNdf(modBytes)) continue;
+            var oldBytes = ReadFromArchive(archive, rel, isTxn);
+            if (oldBytes is null || !NdfBinaryContainer.IsBinaryNdf(oldBytes)) continue; // the mod's own new database: its files are new too
+            databases++;
+            var oldDb = NdfBinaryDatabase.Load(oldBytes);
+            var modDb = NdfBinaryDatabase.Load(modBytes);
+            var oldNamed = new Dictionary<string, NdfBinaryValue.Obj>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in oldDb.TopLevel)
+                if (t.ExportPath is not null) oldNamed.TryAdd(LastSegment(t.ExportPath), t.Value);
+            foreach (var t in modDb.TopLevel.Where(t => t.ExportPath is not null))
+            {
+                var name = LastSegment(t.ExportPath!);
+                if (!oldNamed.TryGetValue(name, out var before)) { set.AddedNamed.Add(name); continue; }
+                var node = DiffObject(before, t.Value);
+                if (!node.IsEmpty) set.Named[name] = node;
+            }
+            var oldUnnamed = oldDb.TopLevel.Where(t => t.ExportPath is null).ToList();
+            var modUnnamed = modDb.TopLevel.Where(t => t.ExportPath is null).ToList();
+            foreach (var g in modUnnamed.GroupBy(t => t.Value.ClassName, StringComparer.OrdinalIgnoreCase))
+            {
+                var olds = oldUnnamed.Where(t => string.Equals(t.Value.ClassName, g.Key, StringComparison.OrdinalIgnoreCase)).ToList();
+                var mods = g.ToList();
+                unnamedTotal[g.Key] = unnamedTotal.GetValueOrDefault(g.Key) + mods.Count;
+                for (var i = 0; i < mods.Count; i++)
+                {
+                    var node = i < olds.Count ? DiffObject(olds[i].Value, mods[i].Value) : Whole(mods[i].Value);
+                    if (node.IsEmpty) continue;
+                    if (!unnamedChanged.TryGetValue(g.Key, out var list)) unnamedChanged[g.Key] = list = [];
+                    list.Add(node);
+                }
+            }
+        }
+        foreach (var (cls, nodes) in unnamedChanged)
+        {
+            if (nodes.Count == 1 && unnamedTotal.GetValueOrDefault(cls) == 1) set.UnnamedByClass[cls] = nodes[0];
+            else set.AmbiguousUnnamedClasses.Add(cls);
+        }
+        log?.Invoke($"    compared {databases} compiled database(s) with WARNO {modRevision}: the mod changes {set.Named.Count} object(s), adds {set.AddedNamed.Count}" +
+                    (set.UnnamedByClass.Count + set.AmbiguousUnnamedClasses.Count > 0 ? $", and changes unnamed objects of {set.UnnamedByClass.Count + set.AmbiguousUnnamedClasses.Count} class(es)" : ""));
+        return set;
+    }
+
+    private static string LastSegment(string exportPath) => exportPath[(exportPath.LastIndexOf('/') + 1)..];
+
+    private static NdfChangeNode Whole(NdfBinaryValue.Obj obj)
+    {
+        var node = new NdfChangeNode();
+        foreach (var f in obj.Fields) node.Fields[f.Key] = null;
+        return node;
+    }
+
+    private static NdfChangeNode DiffObject(NdfBinaryValue.Obj before, NdfBinaryValue.Obj after)
+    {
+        var node = new NdfChangeNode();
+        foreach (var name in before.Fields.Select(f => f.Key).Concat(after.Fields.Select(f => f.Key)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            // Fields named with a leading underscore are written by the compiler (e.g. _ShortDatabaseName, which names
+            // the database an object was compiled into); they differ in every mod's build and are never in source text.
+            if (name.StartsWith('_')) continue;
+            var b = before.Get(name);
+            var a = after.Get(name);
+            if (NdfBinaryValue.Same(b, a)) continue;
+            var sub = DiffValue(b, a);
+            if (sub is { IsEmpty: true }) continue; // only compiler-written fields differ
+            node.Fields[name] = sub;
+        }
+        return node;
+    }
+
+    private static NdfChangeNode? DiffValue(NdfBinaryValue? before, NdfBinaryValue? after)
+    {
+        if (before is NdfBinaryValue.Obj bo && after is NdfBinaryValue.Obj ao &&
+            string.Equals(bo.ClassName, ao.ClassName, StringComparison.OrdinalIgnoreCase))
+            return DiffObject(bo, ao);
+        if (before is NdfBinaryValue.ListV bl && after is NdfBinaryValue.ListV al && bl.Items.Count == al.Items.Count)
+        {
+            var node = new NdfChangeNode();
+            for (var i = 0; i < al.Items.Count; i++)
+                if (!NdfBinaryValue.Same(bl.Items[i], al.Items[i]) && DiffValue(bl.Items[i], al.Items[i]) is var sub && sub is not { IsEmpty: true })
+                    node.Items[i] = sub;
+            return node;
+        }
+        return null;
     }
 
     private static byte[]? ReadFromArchive(EdatArchive archive, string relativePath, bool archiveIsTxn)

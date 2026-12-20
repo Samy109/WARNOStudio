@@ -176,7 +176,14 @@ public sealed class ModBuilderService
             var installed=MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
             foreach(var s in compiledSources)
                 if(installed!=null && CurrentModGenVersion(paths,s) is int rev && rev!=installed)
-                    throw new InvalidOperationException($"'{s.ModName}' was built for WARNO revision {rev} (installed: {installed}). Its source can only be diffed against the current game's files once the mod's author updates it.");
+                {
+                    if(ModRebaserService.FindVanillaNdfArchive(paths.WarnoRoot,rev,exactOnly:true) is null)
+                        throw new InvalidOperationException($"'{s.ModName}' was built for WARNO revision {rev} (installed: {installed}), and that revision's game data is no longer in WARNO\\Data\\PC, "+
+                            "so Studio can't tell its own changes apart from Eugen's changes since. Remove it from this project until its author updates it.");
+                    if(!Directory.Exists(Path.Combine(s.LocalPath!,"Gen","NDF")))
+                        throw new InvalidOperationException($"'{s.ModName}' was built for WARNO revision {rev} (installed: {installed}) and ships no compiled data to compare against that revision. Remove it from this project until its author updates it.");
+                    log($"'{s.ModName}' was built for WARNO revision {rev}; its changes will be carried over to {installed}.");
+                }
         }
         foreach(var source in activeSources)
         {
@@ -265,7 +272,7 @@ public sealed class ModBuilderService
         if (activeSources.Count > 0)
         {
             log($"Layering {activeSources.Count} editable source mod(s) with 3-way NDF merging...");
-            ApplyEditableSourceMods(modSourceDir, activeSources, log, ct);
+            ApplyEditableSourceMods(modSourceDir, activeSources, paths, log, ct);
         }
 
         if (hasData)
@@ -649,9 +656,11 @@ public sealed class ModBuilderService
     private void ApplyEditableSourceMods(
         string modSourceDir,
         IReadOnlyList<SourceModEntry> sources,
+        WarnoPaths paths,
         Action<string> log,
         CancellationToken ct)
     {
+        var installedRevision = MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
         var originalsDir = Path.Combine(modSourceDir, OriginalsFolder);
         // Track which mod wrote each file first (highest priority first) so secondary editable NDFs 3-way merge cleanly.
         var writtenByMod = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -688,7 +697,9 @@ public sealed class ModBuilderService
             log(isCompiled
                 ? $"  {src.ModName}: {deltas.Count} source file(s) differ from vanilla (compared line by line against the game's own files)"
                 : $"  {src.ModName}: {deltas.Count} changed file(s)");
-            deltas = RebaseEditableDeltas(src, deltas, currentBaseZip, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log, ct);
+            deltas = isCompiled
+                ? RebaseOutdatedCompiledDeltas(src, deltas, paths, installedRevision, VanillaBytes, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log)
+                : RebaseEditableDeltas(src, deltas, currentBaseZip, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log, ct);
 
             foreach (var delta in deltas)
             {
@@ -764,6 +775,64 @@ public sealed class ModBuilderService
     /// its own changes (mod file vs its own base.zip) onto the current game's files, so the patch's changes survive;
     /// where the mod and the patch changed the same value, the mod's value is kept.
     /// </summary>
+    /// <summary>
+    /// A Workshop mod built for an older WARNO ships whole copies of that revision's files, so a plain diff against
+    /// today's files would also undo everything Eugen changed since. Its compiled data, compared with that revision's
+    /// game data, says exactly which objects and fields the mod itself changed; only those are carried onto today's files.
+    /// </summary>
+    internal static IReadOnlyList<SourceDelta> RebaseOutdatedCompiledDeltas(
+        SourceModEntry src,
+        IReadOnlyList<SourceDelta> deltas,
+        WarnoPaths paths,
+        int? installedRevision,
+        Func<string, string, byte[]> vanillaBytes,
+        string workDir,
+        Action<string> log)
+    {
+        var modRevision = CurrentModGenVersion(paths, src);
+        if (installedRevision is null || modRevision is null || modRevision == installedRevision) return deltas;
+        log($"  {src.ModName} was built for WARNO {modRevision}; finding its own changes so Eugen's changes since then are kept...");
+        var changes = ModRebaserService.LearnModChanges(paths.WarnoRoot, src.LocalPath!, modRevision.Value, log)
+            ?? throw new InvalidOperationException($"'{src.ModName}': WARNO {modRevision}'s game data or the mod's compiled data is missing, so its changes can't be told apart from Eugen's.");
+        Directory.CreateDirectory(workDir);
+        var kept = new List<SourceDelta>();
+        int dropped = 0, carriedFiles = 0, carriedObjects = 0, alreadyCurrent = 0;
+        foreach (var delta in deltas)
+        {
+            if (delta.FullPath is null || !delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase))
+            {
+                kept.Add(delta);
+                continue;
+            }
+            var current = vanillaBytes(delta.RelativePath, "");
+            if (current.Length == 0)
+            {
+                kept.Add(delta); // a file of the mod's own
+                continue;
+            }
+            var currentText = DecodeText(current);
+            var result = NdfTransplant.Apply(currentText, File.ReadAllText(delta.FullPath), changes);
+            foreach (var note in result.Notes) log($"    {Path.GetFileName(delta.RelativePath)}: {note}");
+            if (result.ObjectsCarried == 0 || result.Text == currentText)
+            {
+                if (result.ObjectsCarried > 0) alreadyCurrent += result.ObjectsCarried;
+                dropped++;
+                continue;
+            }
+            var path = Path.Combine(workDir, delta.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, result.Text);
+            kept.Add(delta with { FullPath = path });
+            carriedFiles++;
+            carriedObjects += result.ObjectsCarried;
+        }
+        log($"    carried {carriedObjects} changed object(s) in {carriedFiles} file(s) onto WARNO {installedRevision}; " +
+            $"{dropped} file(s) only differed because of Eugen's own changes and keep the current game's version");
+        if (alreadyCurrent > 0)
+            log($"    {alreadyCurrent} of its changes already match the current game, so there was nothing to carry for them");
+        return kept;
+    }
+
     public static IReadOnlyList<SourceDelta> RebaseEditableDeltas(
         SourceModEntry src,
         IReadOnlyList<SourceDelta> deltas,

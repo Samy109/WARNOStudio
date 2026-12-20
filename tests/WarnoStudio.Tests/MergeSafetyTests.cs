@@ -390,4 +390,50 @@ public sealed class MergeSafetyTests
         tag.Enabled = false;
         Assert.Empty(NdfPatcher.ApplyTags(text, [tag], "x.ndf").Edits);
     }
+    [Fact]
+    public void OutdatedModCarriesOnlyItsOwnChangesOntoTheCurrentGame()
+    {
+        // The mod's copy is from an older WARNO: Speed is the mod's change; Armor and NewField are Eugen's later changes.
+        const string modText = """
+            Playlist is [ "Mine.wav" ]
+            Descriptor_Unit_A is TEntityDescriptor
+            (
+                Speed = 99
+                Armor = 1
+            )
+            unnamed TPerpetualMusic
+            (
+                Songs = ~/Playlist
+            )
+            """;
+        const string currentText = """
+            Playlist is [ "Eugen.wav" ]
+            Descriptor_Unit_A is TEntityDescriptor
+            (
+                Speed = 50
+                Armor = 3
+                NewField = 7
+            )
+            unnamed TPerpetualMusic
+            (
+                Songs = ~/Playlist
+            )
+            """;
+        var changes = new NdfModChangeSet();
+        var unit = new NdfChangeNode();
+        unit.Fields["Speed"] = null;
+        changes.Named["Descriptor_Unit_A"] = unit;
+        var music = new NdfChangeNode();
+        music.Fields["Songs"] = null; // compiled data inlines the constant; the text only names it
+        changes.UnnamedByClass["TPerpetualMusic"] = music;
+
+        var result = NdfTransplant.Apply(currentText, modText, changes);
+
+        Assert.Contains("Speed = 99", result.Text);     // the mod's change
+        Assert.Contains("Armor = 3", result.Text);      // Eugen's change kept
+        Assert.Contains("NewField = 7", result.Text);   // Eugen's addition kept
+        Assert.Contains("\"Mine.wav\"", result.Text);   // followed through the reference
+        Assert.DoesNotContain("Eugen.wav", result.Text);
+        Assert.Equal(0, NdfParser.Parse(result.Text).SkippedTokens);
+    }
 }

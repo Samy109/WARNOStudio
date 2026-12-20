@@ -842,6 +842,8 @@ public sealed partial class StudioViewModel : ObservableObject
         void Watch(System.Collections.Specialized.INotifyCollectionChanged c, params string[] names) =>
             c.CollectionChanged += (_, _) => { foreach (var n in names) OnPropertyChanged(n); };
         Watch(SourceEntries, nameof(HasSourceEntries), nameof(HasNoSourceEntries));
+        SourceEntries.CollectionChanged += (_, _) => RefreshSourceStatusNotes();
+        RefreshSourceStatusNotes();
         Watch(FilteredMergeDecisions, nameof(HasMergeDecisions), nameof(HasNoMergeDecisions));
         Watch(MergePlanNotes, nameof(HasMergeDecisions), nameof(HasNoMergeDecisions));
         Watch(SimpleRules, nameof(HasSimpleRules), nameof(HasNoSimpleRules));
@@ -853,6 +855,30 @@ public sealed partial class StudioViewModel : ObservableObject
         Watch(BuildLogs, nameof(HasBuildLogs), nameof(HasNoBuildLogs));
         Watch(IntegrityIssues, nameof(HasIntegrityIssues));
         Watch(ProjectTags, nameof(HasNoTags));
+    }
+
+    /// <summary>Mods built for an older WARNO: what the build will do with each.</summary>
+    public ObservableCollection<string> SourceStatusNotes { get; } = [];
+    public bool HasSourceStatusNotes => SourceStatusNotes.Count > 0;
+
+    private void RefreshSourceStatusNotes()
+    {
+        SourceStatusNotes.Clear();
+        if (_warnoPaths is not null && MergePlannerService.DetectInstalledRevision(_warnoPaths.WarnoRoot) is int installed)
+            foreach (var entry in SourceEntries.Where(e => e.Kind != SourceModKind.EditableLocal && e.LocalPath is not null))
+            {
+                var ini = Path.Combine(entry.LocalPath!, "Config.ini");
+                int rev;
+                try { rev = File.Exists(ini) ? IniDocument.Load(ini).GetInt("Properties", "ModGenVersion", -1) : -1; }
+                catch { continue; }
+                if (rev <= 0 || rev == installed) continue;
+                var canCarry = ModRebaserService.FindVanillaNdfArchive(_warnoPaths.WarnoRoot, rev, exactOnly: true) is not null &&
+                               Directory.Exists(Path.Combine(entry.LocalPath!, "Gen", "NDF"));
+                SourceStatusNotes.Add(canCarry
+                    ? $"{entry.ModName} was made for an older WARNO ({rev}; you have {installed}). When you build, Studio finds exactly what it changes and carries only that onto the current game, so nothing Eugen changed since is undone."
+                    : $"{entry.ModName} was made for an older WARNO ({rev}; you have {installed}), and that version's game data isn't on this PC, so its changes can't be carried over. Remove it until its author updates it.");
+            }
+        OnPropertyChanged(nameof(HasSourceStatusNotes));
     }
 
     [ObservableProperty] private string _installedModSearch = "";
