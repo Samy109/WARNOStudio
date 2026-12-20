@@ -9,6 +9,40 @@ namespace WarnoStudio.Tests;
 public sealed class MergeSafetyTests
 {
     [Fact]
+    public void GeneratedConfigIni_TakesGameplayIdentityFromSourceMods()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ws-config-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var a = Path.Combine(root, "A"); var b = Path.Combine(root, "B"); Directory.CreateDirectory(a); Directory.CreateDirectory(b);
+            File.WriteAllText(Path.Combine(a, "Config.ini"), "[Properties]\nName = A\nTagList = Gameplay ; tags\nDeckFormatVersion = 1 ; deck\n\n[Config] ; compat\nGFX/Unit=111\n");
+            File.WriteAllText(Path.Combine(b, "Config.ini"), "[Properties]\nName = B\nTagList = Interface,Sound ; tags\nDeckFormatVersion = 2 ; deck\n\n[Config] ; compat\nGFX/Unit=111\nUI/Components=222\n");
+            var generated = Path.Combine(root, "Config.ini");
+            File.WriteAllText(generated, "[Properties]\nName = Merged\nTagList =  ; Mod Steam Tags, do not modify\nID = 0 ; id\nDeckFormatVersion = 0 ; At least 1 for Gameplay mods\nModGenVersion = 217301 ; rev\n");
+            var paths = new WarnoStudio.Warno.WarnoPaths(root, root, root, Path.Combine(root, "saved"));
+            var sources = new List<SourceModEntry>
+            {
+                new() { ModName = "A", Kind = SourceModKind.WorkshopCompiled, LocalPath = a },
+                new() { ModName = "B", Kind = SourceModKind.WorkshopCompiled, LocalPath = b },
+            };
+            var method = typeof(WarnoStudio.Warno.ModBuilderService).GetMethod("ApplySourceModProperties",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            method.Invoke(null, [generated, paths, sources, (Action<string>)(_ => { })]);
+            var text = File.ReadAllText(generated);
+
+            Assert.Contains("DeckFormatVersion = 2 ; At least 1 for Gameplay mods", text);
+            Assert.Contains("TagList = Gameplay,Interface,Sound ; Mod Steam Tags, do not modify", text);
+            Assert.Contains("[Config] ; Used for mod compatibility check, do not modify", text);
+            Assert.Contains("GFX/Unit=111", text);
+            Assert.Contains("UI/Components=222", text);
+            Assert.Equal(1, text.Split("GFX/Unit=").Length - 1);
+            Assert.Contains("Name = Merged", text);
+            Assert.Contains("ModGenVersion = 217301 ; rev", text);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void ThreeWayMerge_KeepsHigherPriorityNestedObjectWhole_WhenBothModsClashInsideIt()
     {
         const string vanilla = """

@@ -310,6 +310,9 @@ public sealed class ModBuilderService
         }
         Progress(0.96);
 
+        // Eugen generates a blank Config.ini (DeckFormatVersion 0, no tags, no [Config]), which marks the result as a
+        // non-gameplay mod; WARNO then asks to relaunch to activate the "appropriate mods". Carry the sources' values.
+        ApplySourceModProperties(Path.Combine(saved, "Config.ini"), paths, activeSources, log);
         }
         ct.ThrowIfCancellationRequested();
         await File.WriteAllTextAsync(Path.Combine(saved,BuildFiles.Marker),BuildFiles.Owner(project),ct);
@@ -497,6 +500,97 @@ public sealed class ModBuilderService
             return Directory.Exists(saved) ? saved : src.LocalPath;
         }
         return src.LocalPath;
+    }
+
+    /// <summary>
+    /// Gives a generated mod the gameplay identity of the mods it was built from: the highest DeckFormatVersion,
+    /// every source's Steam tags, and every source's [Config] compatibility entries (one per game database the mod
+    /// replaces; the value is the same for that database in every mod). Comments and other keys are kept.
+    /// </summary>
+    internal static void ApplySourceModProperties(string configPath, WarnoPaths paths, IReadOnlyList<SourceModEntry> sources, Action<string> log)
+    {
+        if (!File.Exists(configPath)) throw new FileNotFoundException($"Generated mod has no Config.ini: {configPath}");
+        static string Value(string line)
+        {
+            var v = line[(line.IndexOf('=') + 1)..];
+            var semi = v.IndexOf(';');
+            return (semi >= 0 ? v[..semi] : v).Trim();
+        }
+        var deck = 0;
+        var tags = new List<string>();
+        var config = new List<KeyValuePair<string, string>>();
+        foreach (var src in sources)
+        {
+            var root = ResolveCompiledPayloadRoot(paths, src);
+            var ini = root is null ? null : Path.Combine(root, "Config.ini");
+            if (ini is null || !File.Exists(ini)) continue;
+            var section = "";
+            foreach (var raw in File.ReadAllLines(ini))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith('[')) { section = line[1..line.IndexOf(']')]; continue; }
+                if (!line.Contains('=')) continue;
+                var key = line[..line.IndexOf('=')].Trim();
+                if (section.Equals("Properties", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (key.Equals("DeckFormatVersion", StringComparison.OrdinalIgnoreCase) && int.TryParse(Value(line), out var d)) deck = Math.Max(deck, d);
+                    if (key.Equals("TagList", StringComparison.OrdinalIgnoreCase))
+                        foreach (var t in Value(line).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            if (!tags.Contains(t, StringComparer.OrdinalIgnoreCase)) tags.Add(t);
+                }
+                else if (section.Equals("Config", StringComparison.OrdinalIgnoreCase) && !config.Any(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                    config.Add(new(key, Value(line)));
+            }
+        }
+
+        var lines = File.ReadAllLines(configPath).ToList();
+        string Replace(string line, string value)
+        {
+            var eq = line.IndexOf('=');
+            var semi = line.IndexOf(';', eq);
+            return line[..(eq + 1)] + " " + value + (semi >= 0 ? " " + line[semi..] : "");
+        }
+        var current = "";
+        var configStart = -1;
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i].Trim();
+            if (line.StartsWith('[')) { current = line[1..line.IndexOf(']')]; if (current.Equals("Config", StringComparison.OrdinalIgnoreCase)) configStart = i; continue; }
+            if (!line.Contains('=')) continue;
+            var key = line[..line.IndexOf('=')].Trim();
+            if (current.Equals("Properties", StringComparison.OrdinalIgnoreCase))
+            {
+                if (key.Equals("DeckFormatVersion", StringComparison.OrdinalIgnoreCase) && int.TryParse(Value(line), out var d) && deck > d)
+                    lines[i] = Replace(lines[i], deck.ToString());
+                if (key.Equals("TagList", StringComparison.OrdinalIgnoreCase) && tags.Count > 0)
+                {
+                    var merged = Value(line).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                    foreach (var t in tags) if (!merged.Contains(t, StringComparer.OrdinalIgnoreCase)) merged.Add(t);
+                    lines[i] = Replace(lines[i], string.Join(",", merged));
+                }
+            }
+            else if (current.Equals("Config", StringComparison.OrdinalIgnoreCase)) existing.Add(key);
+        }
+        var add = config.Where(c => !existing.Contains(c.Key)).Select(c => $"{c.Key}={c.Value}").ToList();
+        if (add.Count > 0)
+        {
+            if (configStart < 0)
+            {
+                if (lines.Count > 0 && lines[^1].Trim().Length > 0) lines.Add("");
+                lines.Add("[Config] ; Used for mod compatibility check, do not modify");
+                lines.AddRange(add);
+            }
+            else
+            {
+                var end = configStart + 1;
+                while (end < lines.Count && !lines[end].TrimStart().StartsWith('[')) end++;
+                while (end > configStart + 1 && lines[end - 1].Trim().Length == 0) end--;
+                lines.InsertRange(end, add);
+            }
+        }
+        File.WriteAllLines(configPath, lines);
+        log($"Config.ini: DeckFormatVersion {deck}, tags [{string.Join(", ", tags)}], {config.Count} compatibility entr{(config.Count == 1 ? "y" : "ies")} from the source mods.");
     }
 
     private static void WriteCombinedConfigIni(
