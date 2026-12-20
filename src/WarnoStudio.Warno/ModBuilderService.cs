@@ -33,10 +33,10 @@ public sealed class ModBuilderService
         var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var previews = new List<RuleEditPreview>();
         var sources=project.Sources.Entries.Where(s=>s.Enabled).ToList();
-        if(sources.Any(s=>s.Kind!=SourceModKind.EditableLocal))
-            throw new InvalidOperationException("NDF preview requires an editable base.");
-        var changes=sources.Select(s=>(s.ModName,Deltas:_deltaAnalyzer.Analyze(s.LocalPath ??
-            throw new InvalidDataException($"Missing source {s.ModName}.")))).ToList();
+        var vanillaZip=VanillaArchive.GetBaseZipPath(paths);
+        var changes=sources.Select(s=>(s.ModName,Deltas:s.Kind==SourceModKind.EditableLocal
+            ? _deltaAnalyzer.Analyze(s.LocalPath ?? throw new InvalidDataException($"Missing source {s.ModName}."))
+            : _deltaAnalyzer.Analyze(s.LocalPath ?? throw new InvalidDataException($"Missing source {s.ModName}."),default,vanillaZip,false))).ToList();
         string Load(string path)
         {
             if(texts.TryGetValue(path,out var cached)) return cached;
@@ -130,14 +130,24 @@ public sealed class ModBuilderService
 
         var errors=CrossFileIntegrityChecker.Check(project).Where(i=>i.Severity==IntegritySeverity.Error).ToList();
         if(errors.Count>0) throw new InvalidDataException(string.Join(Environment.NewLine,errors.Select(e=>e.Message)));
-        var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
         var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
-        if(compiled && hasData)
-            throw new InvalidOperationException("Compiled sources cannot be combined with NDF changes (rules, overrides, additive ops). Remove them, or use only editable sources.");
-        if(compiled)
-            foreach(var editable in activeSources.Where(s=>s.Kind==SourceModKind.EditableLocal))
-                if(!Directory.Exists(Path.Combine(paths.SavedModsRoot,editable.ModName)))
-                    throw new InvalidOperationException($"'{editable.ModName}' is an editable mod and has not been generated yet. Build it once (GenerateMod) so its compiled files exist, then build this project again.");
+        // Compiled Workshop mods ship the NDF source of what they changed. Whenever every source has that text,
+        // the build works on text: diff each mod against vanilla line by line, merge, then run GenerateMod.
+        // Only a project of compiled mods with no source text (and no edits) is merged as compiled files.
+        var compiledSources=activeSources.Where(s=>s.Kind!=SourceModKind.EditableLocal).ToList();
+        var textless=compiledSources.Where(s=>s.LocalPath is null || !SourceDeltaAnalyzer.HasSourceText(s.LocalPath)).ToList();
+        var anyEditable=activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal);
+        var compiled=compiledSources.Count>0 && textless.Count==compiledSources.Count && !anyEditable && !hasData;
+        if(compiledSources.Count>0 && !compiled && textless.Count>0)
+            throw new InvalidOperationException($"{string.Join(", ",textless.Select(s=>$"'{s.ModName}'"))} ship only compiled files and no NDF source, so they can't be diffed line by line against vanilla. "+
+                "Remove them from this project, or build them on their own (compiled mods without source can only be merged with each other, with no editable mods or NDF edits).");
+        if(!compiled && compiledSources.Count>0)
+        {
+            var installed=MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
+            foreach(var s in compiledSources)
+                if(installed!=null && CurrentModGenVersion(paths,s) is int rev && rev!=installed)
+                    throw new InvalidOperationException($"'{s.ModName}' was built for WARNO revision {rev} (installed: {installed}). Its source can only be diffed against the current game's files once the mod's author updates it.");
+        }
         foreach(var source in activeSources)
         {
             if(!Directory.Exists(source.LocalPath))
@@ -465,8 +475,23 @@ public sealed class ModBuilderService
         foreach (var src in sources)
         {
             if (string.IsNullOrWhiteSpace(src.LocalPath) || !Directory.Exists(src.LocalPath)) continue;
-            var deltas = _deltaAnalyzer.Analyze(src.LocalPath, ct);
-            log($"  {src.ModName}: {deltas.Count} changed file(s)");
+            var isCompiled = src.Kind != SourceModKind.EditableLocal;
+            var deltas = isCompiled
+                ? _deltaAnalyzer.Analyze(src.LocalPath, ct, currentBaseZip, reportDeletions: false)
+                : _deltaAnalyzer.Analyze(src.LocalPath, ct);
+            log(isCompiled
+                ? $"  {src.ModName}: {deltas.Count} source file(s) differ from vanilla (compared line by line against the game's own files)"
+                : $"  {src.ModName}: {deltas.Count} changed file(s)");
+            if (isCompiled)
+            {
+                var other = Directory.EnumerateDirectories(src.LocalPath)
+                    .Select(Path.GetFileName)
+                    .Where(n => n is "Maps" or "Scenarios" or "DecorsSets" or "DatasMap" &&
+                                Directory.EnumerateFiles(Path.Combine(src.LocalPath, n!), "*", SearchOption.AllDirectories).Any())
+                    .ToList();
+                if (other.Count > 0)
+                    log($"    Note: {src.ModName}'s {string.Join(", ", other)} folder(s) are not carried into the generated mod.");
+            }
             deltas = RebaseEditableDeltas(src, deltas, currentBaseZip, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log, ct);
 
             foreach (var delta in deltas)

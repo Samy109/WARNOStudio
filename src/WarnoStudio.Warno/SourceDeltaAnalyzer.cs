@@ -22,9 +22,15 @@ public sealed class SourceDeltaAnalyzer
 {
     private static readonly string[] SourceTrees = ["GameData", "CommonData"];
 
-    public IReadOnlyList<SourceDelta> Analyze(string modRootPath, CancellationToken ct = default)
+    /// <summary>
+    /// Changes of a mod's source files against vanilla. A compiled Workshop mod has no base.zip of its own:
+    /// pass the installed game's base.zip as <paramref name="baseZipOverride"/>. Such a mod only ships the
+    /// files it changed, so files it lacks are not deletions (<paramref name="reportDeletions"/> = false).
+    /// </summary>
+    public IReadOnlyList<SourceDelta> Analyze(string modRootPath, CancellationToken ct = default,
+        string? baseZipOverride = null, bool reportDeletions = true)
     {
-        var baseZipPath = Path.Combine(modRootPath, "base.zip");
+        var baseZipPath = baseZipOverride ?? Path.Combine(modRootPath, "base.zip");
         if (!File.Exists(baseZipPath))
         {
             throw new FileNotFoundException($"Editable mod at '{modRootPath}' is missing base.zip.");
@@ -81,7 +87,7 @@ public sealed class SourceDeltaAnalyzer
 
         foreach (var relPath in zipEntries.Keys)
         {
-            if (IsInSourceTree(relPath) && !diskFiles.ContainsKey(relPath))
+            if (reportDeletions && IsInSourceTree(relPath) && !diskFiles.ContainsKey(relPath))
             {
                 deltas.Add(new SourceDelta(relPath, DeltaKind.Deleted, null));
             }
@@ -90,6 +96,11 @@ public sealed class SourceDeltaAnalyzer
         deltas.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath));
         return deltas;
     }
+
+    /// <summary>True when the mod ships its NDF source text (GameData/CommonData .ndf files).</summary>
+    public static bool HasSourceText(string modRootPath) =>
+        SourceTrees.Any(t => Directory.Exists(Path.Combine(modRootPath, t)) &&
+            Directory.EnumerateFiles(Path.Combine(modRootPath, t), "*.ndf", SearchOption.AllDirectories).Any());
 
     public static string Sha256File(string path)
     {

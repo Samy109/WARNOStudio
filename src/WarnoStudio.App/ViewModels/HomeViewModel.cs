@@ -27,6 +27,20 @@ public sealed partial class HomeViewModel : ObservableObject
     [ObservableProperty]
     private bool _isUpdatingOutdated;
 
+    [ObservableProperty]
+    private bool _isCheckingOutdated;
+
+    [ObservableProperty]
+    private double _updateProgress;
+
+    [ObservableProperty]
+    private bool _updateProgressKnown;
+
+    public bool IsLibraryBusy => IsUpdatingOutdated || IsCheckingOutdated;
+
+    partial void OnIsUpdatingOutdatedChanged(bool value) => OnPropertyChanged(nameof(IsLibraryBusy));
+    partial void OnIsCheckingOutdatedChanged(bool value) => OnPropertyChanged(nameof(IsLibraryBusy));
+
     public ObservableCollection<ModpackHealthStatus> OutdatedModpacks { get; } = [];
     public ObservableCollection<SdkModStatus> OutdatedSdkMods { get; } = [];
 
@@ -182,8 +196,9 @@ public sealed partial class HomeViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void FindOutdatedModpacks()
+    private async Task FindOutdatedModpacksAsync()
     {
+        if (IsCheckingOutdated || IsUpdatingOutdated) return;
         OutdatedModpacks.Clear();
         if (DetectedPaths is null)
         {
@@ -192,14 +207,33 @@ public sealed partial class HomeViewModel : ObservableObject
         }
 
         OutdatedSdkMods.Clear();
-        var statuses = _maintenance.CheckAll(DetectedPaths, Projects);
-        foreach (var st in statuses.Where(s => s.IsOutdated))
+        IsCheckingOutdated = true;
+        LibraryNotice = "Checking modpacks and SDK mods against the installed WARNO...";
+        IReadOnlyList<ModpackHealthStatus> statuses;
+        try
         {
-            OutdatedModpacks.Add(st);
+            var paths = DetectedPaths;
+            var projects = Projects.ToList();
+            var (checkedStatuses, sdkMods) = await Task.Run(() =>
+                (_maintenance.CheckAll(paths, projects).ToList(), _maintenance.FindOutdatedSdkMods(paths).ToList()));
+            statuses = checkedStatuses;
+            foreach (var st in statuses.Where(s => s.IsOutdated))
+            {
+                OutdatedModpacks.Add(st);
+            }
+            foreach (var mod in sdkMods)
+            {
+                OutdatedSdkMods.Add(mod);
+            }
         }
-        foreach (var mod in _maintenance.FindOutdatedSdkMods(DetectedPaths))
+        catch (Exception ex)
         {
-            OutdatedSdkMods.Add(mod);
+            LibraryNotice = $"Check failed: {ex.Message}";
+            return;
+        }
+        finally
+        {
+            IsCheckingOutdated = false;
         }
 
         var found = new List<string>();
@@ -216,7 +250,7 @@ public sealed partial class HomeViewModel : ObservableObject
         if (DetectedPaths is null || IsUpdatingOutdated) return;
         if (OutdatedModpacks.Count == 0 && OutdatedSdkMods.Count == 0)
         {
-            FindOutdatedModpacks();
+            await FindOutdatedModpacksAsync();
             if (OutdatedModpacks.Count == 0 && OutdatedSdkMods.Count == 0) return;
         }
 
@@ -225,6 +259,9 @@ public sealed partial class HomeViewModel : ObservableObject
         var failed = 0;
         var targets = OutdatedModpacks.ToList();
         var sdkTargets = OutdatedSdkMods.ToList();
+        var totalSteps = Math.Max(1, targets.Count + sdkTargets.Count);
+        UpdateProgress = 0;
+        UpdateProgressKnown = true;
         var log=new List<string>();
 
         try
@@ -232,10 +269,11 @@ public sealed partial class HomeViewModel : ObservableObject
             // SDK mods first: a modpack may use one as a source.
             foreach (var mod in sdkTargets)
             {
-                LibraryNotice = $"Updating '{mod.Name}' to the current WARNO...";
+                LibraryNotice = $"Updating '{mod.Name}' to the current WARNO ({updated + failed + 1} of {totalSteps})...";
                 try
                 {
-                    await _maintenance.UpdateSdkModAsync(DetectedPaths, mod, log.Add);
+                    var paths = DetectedPaths;
+                    await Task.Run(() => _maintenance.UpdateSdkModAsync(paths, mod, log.Add));
                     updated++;
                 }
                 catch (Exception ex)
@@ -244,14 +282,16 @@ public sealed partial class HomeViewModel : ObservableObject
                     log.Add($"{mod.Name}: {ex.Message}");
                     LibraryNotice = $"Failed updating '{mod.Name}': {ex.Message}";
                 }
+                UpdateProgress = (double)(updated + failed) / totalSteps;
             }
 
             foreach (var status in targets)
             {
-                LibraryNotice = $"Updating '{status.Project.Name}' (conflict-free baseline + profile re-apply)...";
+                LibraryNotice = $"Updating '{status.Project.Name}' ({updated + failed + 1} of {totalSteps})...";
                 try
                 {
-                    await _builder.BuildAndActivateAsync(DetectedPaths, status.Project, log.Add, activate:false);
+                    var paths = DetectedPaths;
+                    await Task.Run(() => _builder.BuildAndActivateAsync(paths, status.Project, log.Add, activate:false));
                     updated++;
                 }
                 catch (Exception ex)
@@ -260,9 +300,12 @@ public sealed partial class HomeViewModel : ObservableObject
                     log.Add($"{status.Project.Name}: {ex.Message}");
                     LibraryNotice = $"Failed updating '{status.Project.Name}': {ex.Message}";
                 }
+                UpdateProgress = (double)(updated + failed) / totalSteps;
             }
 
-            FindOutdatedModpacks();
+            UpdateProgress = 1;
+            IsUpdatingOutdated = false;
+            await FindOutdatedModpacksAsync();
             var logPath=Path.Combine(Path.GetTempPath(),$"WarnoStudio-update-{Guid.NewGuid():N}.log");
             await File.WriteAllLinesAsync(logPath,log);
             LibraryNotice = failed == 0
@@ -272,6 +315,7 @@ public sealed partial class HomeViewModel : ObservableObject
         finally
         {
             IsUpdatingOutdated = false;
+            UpdateProgressKnown = false;
         }
     }
 

@@ -61,11 +61,11 @@ public sealed class BuildPlanner
 
         var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
         var data=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
-        if(compiled && data)
-            steps.Add(new("Unsupported combination","Compiled mods cannot be combined with NDF changes (rules, overrides, additive ops). Remove those, or use only editable sources.",BuildStepSeverity.Error));
-        else if(data || activeSources.Count>0)
+        if(data || activeSources.Count>0)
         {
-            steps.Add(new("5. Build",compiled ? "Stage compiled files and inspect NDF containers." : "Compile editable output using the Eugen SDK."));
+            steps.Add(new("5. Build",compiled
+                ? "Diff each mod's NDF source against vanilla line by line, merge the changes, then generate the result with the Eugen SDK. Mods that ship only compiled files are merged as compiled files."
+                : "Compile editable output using the Eugen SDK."));
             steps.Add(new("6. Activate",$"Activate {project.Name} in WARNO."));
         }
         else if(activeScenarios.Count+activeGraphs.Count==0)

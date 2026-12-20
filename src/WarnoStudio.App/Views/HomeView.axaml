@@ -61,8 +61,8 @@
               </StackPanel>
             </Grid>
             <WrapPanel Orientation="Horizontal">
-              <Button Content="Check Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" Command="{Binding FindOutdatedModpacksCommand}" />
-              <Button Content="Update Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" IsEnabled="{Binding !IsUpdatingOutdated}" Command="{Binding UpdateOutdatedModpacksCommand}" />
+              <Button Content="Check Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding FindOutdatedModpacksCommand}" />
+              <Button Content="Update Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding UpdateOutdatedModpacksCommand}" />
               <Button Content="Import Legacy" FontSize="12" Padding="10,5" Margin="0,0,6,6" ToolTip.Tip="Import combined mods from WARNOUltiMod / UltiAI MODerator" Command="{Binding ImportLegacyCombinedModsCommand}" />
               <Button Content="Import" FontSize="12" Padding="10,5" Margin="0,0,6,6" Command="{Binding ImportProjectCommand}" />
             </WrapPanel>
@@ -70,6 +70,11 @@
 
           <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12">
             <Separator Background="{StaticResource StudioBorderBrush}" />
+            <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsLibraryBusy}"
+                         Foreground="{StaticResource StudioAccentBrush}" />
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding UpdateProgress}" Height="6"
+                         IsVisible="{Binding UpdateProgressKnown}"
+                         Foreground="{StaticResource StudioAccentBrush}" />
             <TextBlock Text="{Binding LibraryNotice}"
                        IsVisible="{Binding LibraryNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        Foreground="{StaticResource StudioAccentBrush}"

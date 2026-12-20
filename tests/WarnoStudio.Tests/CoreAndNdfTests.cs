@@ -59,7 +59,7 @@ public sealed class CoreAndNdfTests
         Assert.Contains(plan.Steps, s => s.Stage.StartsWith("5. Build"));
 
         project.Data.SimpleRules.Add(new BalanceRule { Name = "Range +10%" });
-        Assert.Contains(new BuildPlanner().Plan(project).Steps, s => s.Severity == BuildStepSeverity.Error);
+        Assert.DoesNotContain(new BuildPlanner().Plan(project).Steps, s => s.Severity == BuildStepSeverity.Error);
     }
 
     [Fact]

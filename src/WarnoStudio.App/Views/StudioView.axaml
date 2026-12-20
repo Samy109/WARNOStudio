@@ -1053,12 +1053,17 @@
 
             <Border Classes="card">
               <StackPanel Spacing="10">
-                <TextBlock Text="SDK Build Output Log" FontSize="15" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="SDK Build Output Log" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="Copy Log" FontSize="12" Padding="10,4" Click="OnCopyBuildLog" />
+                </Grid>
+                <ProgressBar IsIndeterminate="True" Height="6" IsVisible="{Binding IsBuilding}"
+                             Foreground="{StaticResource StudioAccentBrush}" />
                 <ScrollViewer MaxHeight="260" Background="{StaticResource StudioBgBrush}">
                   <ItemsControl ItemsSource="{Binding BuildLogs}" Margin="10">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
-                        <TextBlock Text="{Binding}"
+                        <SelectableTextBlock Text="{Binding}"
                                    FontFamily="Consolas, Cascadia Mono, monospace"
                                    FontSize="12"
                                    TextWrapping="Wrap"
@@ -1080,11 +1085,20 @@
             BorderBrush="{StaticResource StudioBorderBrush}"
             BorderThickness="0,1,0,0"
             Padding="18,8">
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto">
         <TextBlock Text="{Binding StatusMessage}"
                    FontSize="12"
+                   TextTrimming="CharacterEllipsis"
                    Foreground="{StaticResource StudioTextMutedBrush}" />
-        <TextBlock Grid.Column="1"
+        <ProgressBar Grid.Column="1"
+                     IsIndeterminate="True"
+                     Width="180"
+                     Height="4"
+                     Margin="12,0"
+                     VerticalAlignment="Center"
+                     IsVisible="{Binding IsAnyBusy}"
+                     Foreground="{StaticResource StudioAccentBrush}" />
+        <TextBlock Grid.Column="2"
                    Text="WARNO Studio • .NET + Avalonia"
                    FontSize="12"
                    Foreground="{StaticResource StudioTextMutedBrush}" />

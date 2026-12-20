@@ -426,7 +426,16 @@ public sealed partial class StudioViewModel : ObservableObject
         RefreshPlan();
     }
 
-    partial void OnIsBuildingChanged(bool value) => OnPropertyChanged(nameof(CanRunBuild));
+    public bool IsAnyBusy => IsBuilding || IsMergePlanBusy || IsPreviewBusy;
+
+    partial void OnIsBuildingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanRunBuild));
+        OnPropertyChanged(nameof(IsAnyBusy));
+    }
+
+    partial void OnIsMergePlanBusyChanged(bool value) => OnPropertyChanged(nameof(IsAnyBusy));
+    partial void OnIsPreviewBusyChanged(bool value) => OnPropertyChanged(nameof(IsAnyBusy));
 
     partial void OnSelectedNdfFileChanged(string value)
     {
@@ -1599,12 +1608,20 @@ public sealed partial class StudioViewModel : ObservableObject
         StatusMessage = "Building mod with WARNO SDK...";
 
         void AppendLog(string line) =>
-            Dispatcher.UIThread.Post(() => BuildLogs.Add(line));
+            Dispatcher.UIThread.Post(() =>
+            {
+                BuildLogs.Add(line);
+                if (IsBuilding && !string.IsNullOrWhiteSpace(line))
+                    StatusMessage = "Building: " + line.Trim();
+            });
 
         try
         {
             _projectStore.Save(Project);
-            await _modBuilder.BuildAndActivateAsync(_warnoPaths, Project, AppendLog);
+            var paths = _warnoPaths;
+            var project = Project;
+            // Off the UI thread, so the progress bar keeps animating during file-heavy merge work.
+            await Task.Run(() => _modBuilder.BuildAndActivateAsync(paths, project, AppendLog));
             RefreshLoaderStatus();
             StatusMessage = "Build completed. See the log for outputs.";
         }
