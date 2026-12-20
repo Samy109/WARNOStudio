@@ -40,6 +40,7 @@ public sealed class ModScanner
             if (ReservedFolders.Contains(name) ||
                 lower.Contains(".warno-moderator-backup-") ||
                 lower.Contains(".warno-moderator-incomplete-") ||
+                lower.Contains(".warnostudio-incomplete-") ||
                 !File.Exists(Path.Combine(dir, "base.zip")) ||
                 !Directory.Exists(Path.Combine(dir, "GameData")) ||
                 !Directory.Exists(Path.Combine(dir, "CommonData")))

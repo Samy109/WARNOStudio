@@ -92,17 +92,28 @@ public sealed class ModBuilderService
         WarnoPaths paths,
         ModProject project,
         Action<string> log,
-        CancellationToken ct = default, bool activate=true)
+        CancellationToken ct = default, bool activate=true, Action<double>? progress=null)
     {
         await BuildLock.WaitAsync(ct);
         try
         {
+            _progress = progress;
+            Progress(0);
             var snapshot = System.Text.Json.JsonSerializer.Deserialize<ModProject>(
                 System.Text.Json.JsonSerializer.Serialize(project))!;
             await BuildAsync(paths, snapshot, log, ct,activate);
+            Progress(1);
         }
-        finally { BuildLock.Release(); }
+        finally
+        {
+            _progress = null;
+            BuildLock.Release();
+        }
     }
+
+    // Build progress, 0..1, for the progress bar. Builds never overlap (BuildLock), so one field is enough.
+    private Action<double>? _progress;
+    private void Progress(double value) => _progress?.Invoke(Math.Clamp(value, 0, 1));
 
     private async Task BuildAsync(WarnoPaths paths, ModProject project, Action<string> log, CancellationToken ct,bool activate)
     {
@@ -203,6 +214,7 @@ public sealed class ModBuilderService
         }
         else
         {
+        Progress(0.03);
         var pythonExe = _python.Find(paths.ModsRoot, log);
         var markerPath = Path.Combine(modSourceDir, BuildFiles.Marker);
         transaction.Reserve(saved);
@@ -226,8 +238,10 @@ public sealed class ModBuilderService
             await UpgradeModIfGamePatchedAsync(pythonExe, paths, modSourceDir, modFolderName, log, ct);
         }
 
+        Progress(0.10);
         log("Restoring clean baseline files before re-applying profile rules...");
         RestoreOriginals(modSourceDir);
+        Progress(0.12);
 
         if (activeSources.Count > 0)
         {
@@ -240,6 +254,7 @@ public sealed class ModBuilderService
             var totalEdits = ApplyAllDataChangesToMod(modSourceDir, activeAdditives, activeRules, activeOverrides, project.Data.ManualLists, log);
             log($"Applied {totalEdits} additive/rule/override edit(s).");
         }
+        Progress(0.60);
 
         log("Checking that new NDF references resolve across files...");
         var unresolved=CheckBuildReferences(modSourceDir,ct);
@@ -250,8 +265,33 @@ public sealed class ModBuilderService
                 Environment.NewLine+string.Join(Environment.NewLine,unresolved.Take(10).Select(i=>$"{i.Scope}: {i.Message}")));
         }
 
+        Progress(0.65);
         log("Running Eugen GenerateMod.py (this may take a few minutes)...");
         await RunSdkScriptAsync(pythonExe, paths, "GenerateMod.py", ["WARNO", modFolderName], modSourceDir, log, ct);
+        Progress(0.93);
+
+        // GenerateMod only creates empty DecorsSets/Maps/Scenarios folders; copy the compiled mods' own datapacks in,
+        // lowest priority first so a higher-priority mod's file wins.
+        for (var i = activeSources.Count - 1; i >= 0; i--)
+        {
+            var src = activeSources[i];
+            if (src.Kind == SourceModKind.EditableLocal || src.LocalPath is null) continue;
+            foreach (var folder in new[] { "DecorsSets", "Maps", "Scenarios" })
+            {
+                var from = Path.Combine(src.LocalPath, folder);
+                if (!Directory.Exists(from)) continue;
+                var copied = 0;
+                foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+                {
+                    var dest = Path.Combine(saved, folder, Path.GetRelativePath(from, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.Copy(file, dest, overwrite: true);
+                    copied++;
+                }
+                if (copied > 0) log($"  Copied {copied} {folder} file(s) from {src.ModName}.");
+            }
+        }
+        Progress(0.96);
 
         }
         ct.ThrowIfCancellationRequested();
@@ -259,6 +299,7 @@ public sealed class ModBuilderService
         await File.WriteAllTextAsync(Path.Combine(saved,"warnostudio-input.sha256"),ModMaintenanceService.InputHash(project),ct);
         if(activate)
         {
+            Progress(0.97);
             await DeployExtrasAsync(saved);
             log("Activating mod in WARNO...");
             _activator.ActivateMod(paths, modFolderName, log, containedIds);
@@ -312,6 +353,7 @@ public sealed class ModBuilderService
                         ?? throw new InvalidOperationException($"Could not rebase '{src.ModName}' from WARNO revision {src.ModGenVersion} to {rebaseReport.InstalledRevision}.");
                 }
 
+                Progress(0.05 + 0.80 * (activeSources.Count - 1 - i) / activeSources.Count);
                 log($"  Staging '{src.ModName}'...");
                 foreach (var folder in MergePlannerService.RuntimeFolders)
                 {
@@ -378,6 +420,7 @@ public sealed class ModBuilderService
             WriteCombinedConfigIni(paths, activeSources, modFolderName, stageDir);
 
             // Verify every staged EUG0/CNDF database before promoting!
+            Progress(0.88);
             ModRebaserService.VerifyCompiledModIntegrity(stageDir, log);
 
             ct.ThrowIfCancellationRequested();
@@ -470,10 +513,28 @@ public sealed class ModBuilderService
 
         var currentBaseZip = Path.Combine(modSourceDir, "base.zip");
         var rebaseDir = Path.Combine(Path.GetTempPath(), "WarnoStudio-rebase-" + Guid.NewGuid().ToString("N"));
+        // An SDK mod folder only holds the files a mod overrides; vanilla lives in its base.zip.
+        // The 3-way merge base must be that vanilla file, never an empty one.
+        using var vanillaZip = File.Exists(currentBaseZip) ? System.IO.Compression.ZipFile.OpenRead(currentBaseZip) : null;
+        var vanillaEntries = new Dictionary<string, System.IO.Compression.ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        if (vanillaZip != null)
+            foreach (var e in vanillaZip.Entries)
+                if (!string.IsNullOrEmpty(e.Name)) vanillaEntries.TryAdd(e.FullName.Replace('\\', '/').TrimStart('/'), e);
+        byte[] VanillaBytes(string relPath, string backupPath)
+        {
+            if (File.Exists(backupPath)) return File.ReadAllBytes(backupPath);
+            if (!vanillaEntries.TryGetValue(relPath, out var entry)) return [];
+            using var s = entry.Open();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        var merged = 0;
         try
         {
         foreach (var src in sources)
         {
+            Progress(0.12 + 0.45 * merged++ / Math.Max(1, sources.Count));
             if (string.IsNullOrWhiteSpace(src.LocalPath) || !Directory.Exists(src.LocalPath)) continue;
             var isCompiled = src.Kind != SourceModKind.EditableLocal;
             var deltas = isCompiled
@@ -482,16 +543,6 @@ public sealed class ModBuilderService
             log(isCompiled
                 ? $"  {src.ModName}: {deltas.Count} source file(s) differ from vanilla (compared line by line against the game's own files)"
                 : $"  {src.ModName}: {deltas.Count} changed file(s)");
-            if (isCompiled)
-            {
-                var other = Directory.EnumerateDirectories(src.LocalPath)
-                    .Select(Path.GetFileName)
-                    .Where(n => n is "Maps" or "Scenarios" or "DecorsSets" or "DatasMap" &&
-                                Directory.EnumerateFiles(Path.Combine(src.LocalPath, n!), "*", SearchOption.AllDirectories).Any())
-                    .ToList();
-                if (other.Count > 0)
-                    log($"    Note: {src.ModName}'s {string.Join(", ", other)} folder(s) are not carried into the generated mod.");
-            }
             deltas = RebaseEditableDeltas(src, deltas, currentBaseZip, Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")), log, ct);
 
             foreach (var delta in deltas)
@@ -520,7 +571,7 @@ public sealed class ModBuilderService
                 else if (delta.FullPath!=null && File.Exists(target))
                 {
                     // Base is the vanilla original, or empty when the file is new in both mods.
-                    var baseBytes = File.Exists(backup) ? File.ReadAllBytes(backup) : [];
+                    var baseBytes = VanillaBytes(delta.RelativePath, backup);
                     var primaryBytes = File.ReadAllBytes(target);
                     var secondaryBytes = File.ReadAllBytes(delta.FullPath);
                     var name = Path.GetFileName(target);
@@ -536,7 +587,7 @@ public sealed class ModBuilderService
                         log($"    {name}: binary file changed by both {primaryModName} and {src.ModName}; keeping {primaryModName} (higher priority)");
                         continue;
                     }
-                    var vanillaText = File.Exists(backup) ? File.ReadAllText(backup) : "";
+                    var vanillaText = DecodeText(baseBytes);
                     var primaryText = File.ReadAllText(target);
                     var secondaryText = File.ReadAllText(delta.FullPath);
                     if (delta.RelativePath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase))
@@ -749,8 +800,26 @@ public sealed class ModBuilderService
             if(Path.GetFullPath(file).StartsWith(originalsPrefix,StringComparison.OrdinalIgnoreCase)) continue;
             foreach(var name in CrossFileIntegrityChecker.DefinedNames(File.ReadAllText(file))) defined.Add(name);
         }
+        // Names the engine provides ($/M3D/..., $/Camera/..., $/GUIOption/...) are defined in no NDF file.
+        // Vanilla's own files reference them, so any name vanilla references is known to resolve in the game.
+        var baseZip=Path.Combine(modSourceDir,"base.zip");
+        if(File.Exists(baseZip))
+        {
+            using var zip=System.IO.Compression.ZipFile.OpenRead(baseZip);
+            foreach(var entry in zip.Entries.Where(e=>e.FullName.EndsWith(".ndf",StringComparison.OrdinalIgnoreCase)))
+            {
+                ct.ThrowIfCancellationRequested();
+                using var reader=new StreamReader(entry.Open());
+                var text=reader.ReadToEnd();
+                foreach(var name in CrossFileIntegrityChecker.DefinedNames(text)) defined.Add(name);
+                foreach(var reference in CrossFileIntegrityChecker.References(text)) defined.Add(reference.Name);
+            }
+        }
         return CrossFileIntegrityChecker.CheckReferences(changed,defined);
     }
+
+    private static string DecodeText(byte[] bytes) =>
+        new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true).ReadToEnd();
 
     private static void RestoreOriginals(string modSourceDir)
     {

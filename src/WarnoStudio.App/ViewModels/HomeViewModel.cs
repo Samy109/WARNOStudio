@@ -291,7 +291,9 @@ public sealed partial class HomeViewModel : ObservableObject
                 try
                 {
                     var paths = DetectedPaths;
-                    await Task.Run(() => _builder.BuildAndActivateAsync(paths, status.Project, log.Add, activate:false));
+                    var done = updated + failed;
+                    await Task.Run(() => _builder.BuildAndActivateAsync(paths, status.Project, log.Add, activate:false,
+                        progress: p => Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateProgress = (done + p) / totalSteps)));
                     updated++;
                 }
                 catch (Exception ex)

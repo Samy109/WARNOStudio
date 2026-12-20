@@ -8,6 +8,34 @@ namespace WarnoStudio.Tests;
 /// <summary>Covers the v1.1.0 review follow-ups: merge safety, reference checks and multi-field rule hits.</summary>
 public sealed class MergeSafetyTests
 {
+    [Fact]
+    public void ThreeWayMerge_KeepsHigherPriorityNestedObjectWhole_WhenBothModsClashInsideIt()
+    {
+        const string vanilla = """
+            export Bomb is TEntityDescriptor
+            (
+                Armor = TBlindageProperties
+                (
+                    ResistanceFront = TResistanceTypeRTTI(Family = ResistanceFamily_vehicule Index = 1)
+                )
+                Speed = 100
+            )
+            """;
+        // A changes the Family only; B changes Family and Index, and the speed.
+        var primary = vanilla.Replace("Family = ResistanceFamily_vehicule Index = 1", "Family = ResistanceFamily_NOT_INTERCEPTABLE Index = 1");
+        var secondary = vanilla.Replace("Family = ResistanceFamily_vehicule Index = 1", "Family = ResistanceFamily_Missile Index = 2")
+                               .Replace("Speed = 100", "Speed = 250");
+
+        var merge = NdfThreeWayMerger.Merge(vanilla, "A", primary, "B", secondary);
+
+        // A's whole pair wins; B's Index must not be grafted onto A's Family.
+        Assert.Contains("Family = ResistanceFamily_NOT_INTERCEPTABLE Index = 1", merge.MergedText);
+        Assert.DoesNotContain("Index = 2", merge.MergedText);
+        // B's unrelated change elsewhere in the object is still merged.
+        Assert.Contains("Speed = 250", merge.MergedText);
+        Assert.Single(merge.Conflicts);
+    }
+
     private const string VanillaUnit = """
         export Descriptor_Unit_Tank_US is TEntityDescriptor
         (

@@ -1057,8 +1057,15 @@
                   <TextBlock Text="SDK Build Output Log" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <Button Grid.Column="1" Content="Copy Log" FontSize="12" Padding="10,4" Click="OnCopyBuildLog" />
                 </Grid>
-                <ProgressBar IsIndeterminate="True" Height="6" IsVisible="{Binding IsBuilding}"
-                             Foreground="{StaticResource StudioAccentBrush}" />
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsBuilding}">
+                  <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="10"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource StudioAccentBrush}" />
+                  <TextBlock Grid.Column="1" Text="{Binding BuildProgressText}" Margin="10,0,0,0"
+                             FontSize="12" VerticalAlignment="Center" />
+                </Grid>
+                <ProgressBar IsIndeterminate="True" Height="2" IsVisible="{Binding IsBuilding}"
+                             Foreground="{StaticResource StudioAccentBrush}" Opacity="0.6" />
                 <ScrollViewer MaxHeight="260" Background="{StaticResource StudioBgBrush}">
                   <ItemsControl ItemsSource="{Binding BuildLogs}" Margin="10">
                     <ItemsControl.ItemTemplate>
@@ -1089,15 +1096,16 @@
         <TextBlock Text="{Binding StatusMessage}"
                    FontSize="12"
                    TextTrimming="CharacterEllipsis"
+                   MaxLines="1"
                    Foreground="{StaticResource StudioTextMutedBrush}" />
-        <ProgressBar Grid.Column="1"
-                     IsIndeterminate="True"
-                     Width="180"
-                     Height="4"
-                     Margin="12,0"
-                     VerticalAlignment="Center"
-                     IsVisible="{Binding IsAnyBusy}"
-                     Foreground="{StaticResource StudioAccentBrush}" />
+        <Grid Grid.Column="1" Width="180" Margin="12,0" VerticalAlignment="Center">
+          <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="6"
+                       IsVisible="{Binding IsBuilding}"
+                       Foreground="{StaticResource StudioAccentBrush}" />
+          <ProgressBar IsIndeterminate="True" Height="4"
+                       IsVisible="{Binding IsIndeterminateBusy}"
+                       Foreground="{StaticResource StudioAccentBrush}" />
+        </Grid>
         <TextBlock Grid.Column="2"
                    Text="WARNO Studio • .NET + Avalonia"
                    FontSize="12"

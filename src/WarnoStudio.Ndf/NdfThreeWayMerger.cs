@@ -56,7 +56,33 @@ public static class NdfThreeWayMerger
         var nl=primaryText.Contains("\r\n")?"\r\n":"\n";
         string Raw(string text,NdfObject? o)=>o==null?"":text[o.Start..o.End];
         string Value(string text,NdfProperty? p)=>p==null?"":text[p.Value.Start..p.Value.End];
-        void Conflict(string name,string path,string a,string b)=>conflicts.Add(new(name,path,primaryModName,a,secondaryModName,b));
+        // Depth of the object being merged: 0 for top-level declarations, +1 per nested object.
+        var depth=0;
+        var conflictDepth=new List<int>();
+        void Conflict(string name,string path,string a,string b)
+        {
+            conflicts.Add(new(name,path,primaryModName,a,secondaryModName,b));
+            conflictDepth.Add(depth);
+        }
+        // A nested object (TResistanceTypeRTTI, TBlindageProperties, a module in ModulesDescriptors...) is one value.
+        // When both mods changed it and disagree on any of its own fields, the higher-priority mod's whole object is
+        // kept: mixing fields from both (one mod's Family with the other's Index) gives a value neither mod wrote.
+        void MergeNested(string name,string path,NdfObject original,NdfObject a,NdfObject b,int close,string left,string right)
+        {
+            var editMark=edits.Count;
+            var conflictMark=conflicts.Count;
+            depth++;
+            MergeFields(name,path+".",original,a,b,close);
+            depth--;
+            var clash=false;
+            for(var i=conflictMark;i<conflicts.Count;i++) if(conflictDepth[i]==depth+1) clash=true;
+            if(!clash) return;
+            edits.RemoveRange(editMark,edits.Count-editMark);
+            conflicts.RemoveRange(conflictMark,conflicts.Count-conflictMark);
+            conflictDepth.RemoveRange(conflictMark,conflictDepth.Count-conflictMark);
+            conflicts.Add(new(name,path,primaryModName,left,secondaryModName,right));
+            conflictDepth.Add(-1);   // settled here: the enclosing object keeps its other merged fields
+        }
         void Remove(int start,int end)
         {
             if(end<primaryText.Length && primaryText[end]==',') end++;
@@ -84,7 +110,7 @@ public static class NdfThreeWayMerger
                 if(old?.Value is NdfObjectValue x && first?.Value is NdfObjectValue y && second?.Value is NdfObjectValue z
                     && x.Object.TypeName==y.Object.TypeName && x.Object.TypeName==z.Object.TypeName)
                 {
-                    MergeFields(name,path+".",x.Object,y.Object,z.Object,y.End-1);
+                    MergeNested(name,path,x.Object,y.Object,z.Object,y.End-1,av,bv);
                     continue;
                 }
                 if(old?.Value is NdfListValue lk && first?.Value is NdfListValue mk && second?.Value is NdfListValue nk
@@ -106,7 +132,7 @@ public static class NdfThreeWayMerger
                         if(left==before) edits.Add((v.Start,v.End,right));
                         else if(u is NdfObjectValue d && v is NdfObjectValue e && w is NdfObjectValue f &&
                             d.Object.TypeName==e.Object.TypeName && e.Object.TypeName==f.Object.TypeName)
-                            MergeFields(name,$"{path}[{i}].",d.Object,e.Object,f.Object,v.End-1);
+                            MergeNested(name,$"{path}[{i}]",d.Object,e.Object,f.Object,v.End-1,left,right);
                         else Conflict(name,$"{path}[{i}]",left,right);
                     }
                     continue;
@@ -175,7 +201,7 @@ public static class NdfThreeWayMerger
                 if(left==before) edits.Add((v.Start,v.End,right));
                 else if(u is NdfObjectValue d && v is NdfObjectValue e && w is NdfObjectValue f &&
                     d.Object.TypeName==e.Object.TypeName && e.Object.TypeName==f.Object.TypeName)
-                    MergeFields(name,itemPath+".",d.Object,e.Object,f.Object,v.End-1);
+                    MergeNested(name,itemPath,d.Object,e.Object,f.Object,v.End-1,left,right);
                 else Conflict(name,itemPath,left,right);
             }
             var added=nk.Where(x=>!ok.ContainsKey(x.Key)).ToList();

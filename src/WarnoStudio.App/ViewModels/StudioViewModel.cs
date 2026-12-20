@@ -428,14 +428,32 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public bool IsAnyBusy => IsBuilding || IsMergePlanBusy || IsPreviewBusy;
 
+    [ObservableProperty]
+    private double _buildProgress;
+
+    public string BuildProgressText => $"{BuildProgress * 100:0}%";
+    public bool IsIndeterminateBusy => IsAnyBusy && !IsBuilding;
+
+    partial void OnBuildProgressChanged(double value) => OnPropertyChanged(nameof(BuildProgressText));
+
     partial void OnIsBuildingChanged(bool value)
     {
         OnPropertyChanged(nameof(CanRunBuild));
         OnPropertyChanged(nameof(IsAnyBusy));
+        OnPropertyChanged(nameof(IsIndeterminateBusy));
     }
 
-    partial void OnIsMergePlanBusyChanged(bool value) => OnPropertyChanged(nameof(IsAnyBusy));
-    partial void OnIsPreviewBusyChanged(bool value) => OnPropertyChanged(nameof(IsAnyBusy));
+    partial void OnIsMergePlanBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAnyBusy));
+        OnPropertyChanged(nameof(IsIndeterminateBusy));
+    }
+
+    partial void OnIsPreviewBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAnyBusy));
+        OnPropertyChanged(nameof(IsIndeterminateBusy));
+    }
 
     partial void OnSelectedNdfFileChanged(string value)
     {
@@ -1603,6 +1621,7 @@ public sealed partial class StudioViewModel : ObservableObject
             return;
         }
 
+        BuildProgress = 0;
         IsBuilding = true;
         BuildLogs.Clear();
         StatusMessage = "Building mod with WARNO SDK...";
@@ -1621,14 +1640,16 @@ public sealed partial class StudioViewModel : ObservableObject
             var paths = _warnoPaths;
             var project = Project;
             // Off the UI thread, so the progress bar keeps animating during file-heavy merge work.
-            await Task.Run(() => _modBuilder.BuildAndActivateAsync(paths, project, AppendLog));
+            await Task.Run(() => _modBuilder.BuildAndActivateAsync(paths, project, AppendLog,
+                progress: p => Dispatcher.UIThread.Post(() => BuildProgress = p)));
             RefreshLoaderStatus();
             StatusMessage = "Build completed. See the log for outputs.";
         }
         catch (Exception ex)
         {
             AppendLog($"ERROR: {ex.Message}");
-            StatusMessage = $"Build failed: {ex.Message}";
+            var firstLine = ex.Message.Split('\n', 2)[0].Trim();
+            StatusMessage = $"Build failed: {firstLine} See the build log for details.";
         }
         finally
         {
