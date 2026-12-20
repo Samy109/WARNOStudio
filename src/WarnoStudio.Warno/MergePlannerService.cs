@@ -70,7 +70,12 @@ public sealed class MergePlannerService
                 notes.Add($"Note: '{src.ModName}' targets WARNO revision {src.ModGenVersion} (installed: {installedRevision}).");
             }
 
-            if (src.Kind == SourceModKind.EditableLocal && File.Exists(Path.Combine(src.LocalPath, "base.zip")))
+            var generated = Path.Combine(paths.SavedModsRoot, src.ModName);
+            var useGenerated = src.Kind == SourceModKind.EditableLocal && Directory.Exists(generated) &&
+                               activeSources.Any(s => s.Kind != SourceModKind.EditableLocal);
+            if (useGenerated)
+                notes.Add($"'{src.ModName}' is editable; its generated files are merged with the compiled mods.");
+            if (src.Kind == SourceModKind.EditableLocal && !useGenerated && File.Exists(Path.Combine(src.LocalPath, "base.zip")))
             {
                 var deltas = _deltaAnalyzer.Analyze(src.LocalPath, ct);
                 foreach (var delta in deltas)
@@ -80,15 +85,16 @@ public sealed class MergePlannerService
             }
             else
             {
+                var payloadRoot = useGenerated ? generated : src.LocalPath;
                 foreach (var folder in RuntimeFolders)
                 {
-                    var dir = Path.Combine(src.LocalPath, folder);
+                    var dir = Path.Combine(payloadRoot, folder);
                     if (!Directory.Exists(dir)) continue;
 
                     foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
                     {
                         ct.ThrowIfCancellationRequested();
-                        var rel = Path.GetRelativePath(src.LocalPath, file).Replace('\\', '/');
+                        var rel = Path.GetRelativePath(payloadRoot, file).Replace('\\', '/');
                         AddCandidate(fileMap, rel, src.ModName, file, src.Kind);
                     }
                 }

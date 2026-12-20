@@ -61,8 +61,8 @@ public sealed class BuildPlanner
 
         var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
         var data=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
-        if(compiled && (data || activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal)))
-            steps.Add(new("Unsupported combination","Compiled inputs cannot include editable changes.",BuildStepSeverity.Error));
+        if(compiled && data)
+            steps.Add(new("Unsupported combination","Compiled mods cannot be combined with NDF changes (rules, overrides, additive ops). Remove those, or use only editable sources.",BuildStepSeverity.Error));
         else if(data || activeSources.Count>0)
         {
             steps.Add(new("5. Build",compiled ? "Stage compiled files and inspect NDF containers." : "Compile editable output using the Eugen SDK."));

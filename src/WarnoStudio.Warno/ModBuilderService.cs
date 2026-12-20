@@ -132,8 +132,12 @@ public sealed class ModBuilderService
         if(errors.Count>0) throw new InvalidDataException(string.Join(Environment.NewLine,errors.Select(e=>e.Message)));
         var compiled=activeSources.Any(s=>s.Kind!=SourceModKind.EditableLocal);
         var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
-        if(compiled && (hasData || activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal)))
-            throw new InvalidOperationException("Compiled sources cannot be combined with editable sources or NDF changes.");
+        if(compiled && hasData)
+            throw new InvalidOperationException("Compiled sources cannot be combined with NDF changes (rules, overrides, additive ops). Remove them, or use only editable sources.");
+        if(compiled)
+            foreach(var editable in activeSources.Where(s=>s.Kind==SourceModKind.EditableLocal))
+                if(!Directory.Exists(Path.Combine(paths.SavedModsRoot,editable.ModName)))
+                    throw new InvalidOperationException($"'{editable.ModName}' is an editable mod and has not been generated yet. Build it once (GenerateMod) so its compiled files exist, then build this project again.");
         foreach(var source in activeSources)
         {
             if(!Directory.Exists(source.LocalPath))
@@ -152,7 +156,7 @@ public sealed class ModBuilderService
                     log($"'{source.ModName}' targets WARNO revision {source.ModGenVersion}; it will be rebased to {revision}.");
                 }
             }
-            if(compiled && !MergePlannerService.RuntimeFolders.Select(f=>Path.Combine(source.LocalPath,f))
+            if(compiled && !MergePlannerService.RuntimeFolders.Select(f=>Path.Combine(ResolveCompiledPayloadRoot(paths,source) ?? source.LocalPath,f))
                 .Any(f=>Directory.Exists(f) && Directory.EnumerateFiles(f,"*",SearchOption.AllDirectories).Any()))
                 throw new InvalidDataException($"No runtime files in {source.ModName}.");
         }

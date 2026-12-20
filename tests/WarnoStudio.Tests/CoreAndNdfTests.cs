@@ -47,6 +47,22 @@ public sealed class CoreAndNdfTests
     }
 
     [Fact]
+    public void BuildPlanner_AllowsEditableAndCompiledSourcesTogether()
+    {
+        var project = new ModProject { Name = "Mixed" };
+        project.Sources.Entries.Add(new SourceModEntry { ModName = "Local", Kind = SourceModKind.EditableLocal });
+        project.Sources.Entries.Add(new SourceModEntry { ModName = "Workshop", Kind = SourceModKind.WorkshopCompiled });
+
+        var plan = new BuildPlanner().Plan(project);
+
+        Assert.DoesNotContain(plan.Steps, s => s.Severity == BuildStepSeverity.Error);
+        Assert.Contains(plan.Steps, s => s.Stage.StartsWith("5. Build"));
+
+        project.Data.SimpleRules.Add(new BalanceRule { Name = "Range +10%" });
+        Assert.Contains(new BuildPlanner().Plan(project).Steps, s => s.Severity == BuildStepSeverity.Error);
+    }
+
+    [Fact]
     public void BuildPlanner_DetectsMultiplayerSafety_AndGeneratesOrderedSteps()
     {
         var planner = new BuildPlanner();
