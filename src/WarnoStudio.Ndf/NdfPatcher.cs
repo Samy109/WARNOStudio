@@ -87,6 +87,7 @@ public static partial class NdfPatcher
     public static NdfPatchResult ApplyRule(string ndfText,BalanceRule rule,IReadOnlyList<ManualObjectList>? manualLists=null)
     {
         if(!rule.Enabled || !double.IsFinite(rule.Value) || string.IsNullOrWhiteSpace(rule.PropertyPath)) return new(ndfText,[]);
+        var setText=rule.Operation==RuleOperation.Set && !string.IsNullOrWhiteSpace(rule.SetValue) ? rule.SetValue.Trim() : null;
         var filter=rule.TargetFilter.Trim();
         HashSet<string>? names=null;
         if(filter.StartsWith("List:",Ignore))
@@ -98,7 +99,9 @@ public static partial class NdfPatcher
         }
         return Patch(ndfText,rule.Name,rule.RelativeNdfPath,rule.PropertyPath,
             obj=>names?.Contains(obj.Name)??Matches(obj,filter),
-            (v,old)=>v is NdfPrimitiveValue or NdfBinaryExpressionValue ? Update(old,rule) : old);
+            (v,old)=>v is not (NdfPrimitiveValue or NdfBinaryExpressionValue) ? old
+                : setText!=null ? setText
+                : Update(old,rule));
     }
 
     public static NdfPatchResult ApplyOverride(string ndfText,NdfOverride ov)
@@ -163,6 +166,43 @@ public static partial class NdfPatcher
         var raw=next.ToString("0.############################",culture);
         if(fractional && !raw.Contains('.')) raw+=".0";
         return raw+m.Groups[2].Value;
+    }
+
+    /// <summary>
+    /// Adds each tag to the TagSet of every object it lists, in one pass over the file. A tag already in an object's
+    /// TagSet is left alone; the new entry uses the same quote style as the TagSet's existing ones.
+    /// </summary>
+    public static NdfPatchResult ApplyTags(string ndfText,IReadOnlyList<ProjectTag> tags,string relativePath)
+    {
+        var wanted=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach(var tag in tags.Where(t=>t.Enabled && ProjectTag.IsValidName(t.Name)))
+            foreach(var name in tag.ObjectNames)
+            {
+                if(!wanted.TryGetValue(name,out var list)) wanted[name]=list=[];
+                if(!list.Contains(tag.Name,StringComparer.OrdinalIgnoreCase)) list.Add(tag.Name);
+            }
+        if(wanted.Count==0) return new(ndfText,[]);
+        var inserts=new List<(int Pos,string Text)>();
+        var edits=new List<RuleEditPreview>();
+        foreach(var obj in NdfParser.Parse(ndfText).Objects)
+        {
+            if(obj.IsAlias || obj.Name.Length==0 || !wanted.TryGetValue(obj.Name,out var names)) continue;
+            var tagSets=Fields(obj).Where(f=>f.Path.Split('.').Last().Equals("TagSet",Ignore)).Select(f=>f.Value).OfType<NdfListValue>().ToList();
+            if(tagSets.Count!=1) continue;
+            var list=tagSets[0];
+            var existing=list.Items.OfType<NdfPrimitiveValue>().Select(i=>i.Raw.Trim().Trim('\'','"')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var quote=list.Items.OfType<NdfPrimitiveValue>().Select(i=>i.Raw.Trim()).FirstOrDefault(r=>r.Length>0) is { } first && first[0]=='\'' ? "'" : "\"";
+            var add=names.Where(n=>!existing.Contains(n)).ToList();
+            if(add.Count==0) continue;
+            var text=string.Join(", ",add.Select(n=>quote+n+quote));
+            var last=list.Items.LastOrDefault();
+            inserts.Add(last is null ? (list.End-1," "+text+" ") : (last.End,", "+text));
+            foreach(var n in add) edits.Add(new("Tag "+n,relativePath,obj.Name,"TagSet","",quote+n+quote,list.Line));
+        }
+        if(inserts.Count==0) return new(ndfText,[]);
+        var result=new StringBuilder(ndfText);
+        foreach(var (pos,text) in inserts.OrderByDescending(i=>i.Pos)) result.Insert(pos,text);
+        return new(result.ToString(),edits);
     }
 
     public static NdfPatchResult ApplyAdditive(string ndfText,AdditiveOperation op)

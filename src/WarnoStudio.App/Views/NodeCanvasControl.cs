@@ -70,7 +70,7 @@ public sealed class NodeCanvasControl : Control
         if (graph is null || graph.Nodes.Count == 0)
         {
             var hint = new FormattedText(
-                "Use Easy Builder or '+ Wire' from the catalog. Drag nodes to move; drag from a right port dot to wire; right-click a node to unwire.",
+                "No rule selected. Make one with Quick rule, start from a template, or pick a rule above to see its blocks here.",
                 System.Globalization.CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight,
                 Typeface.Default,

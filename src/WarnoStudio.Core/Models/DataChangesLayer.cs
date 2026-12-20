@@ -10,6 +10,22 @@ public sealed class DataChangesLayer
     public List<NdfOverride> NdfOverrides { get; set; } = [];
     public List<ManualObjectList> ManualLists { get; set; } = [];
     public List<AdditiveOperation> AdditiveOperations { get; set; } = [];
+    public List<ProjectTag> Tags { get; set; } = [];
+}
+
+/// <summary>
+/// A tag this project puts on units: written into each unit's TagSet when the mod is built, so balance rules
+/// (Apply To: Tag) and the game itself see it like any of WARNO's own tags.
+/// </summary>
+public sealed class ProjectTag : ProjectEntry
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "MyTag";
+    public string RelativeNdfPath { get; set; } = WarnoRulePresets.Units;
+    public List<string> ObjectNames { get; set; } = [];
+
+    public static bool IsValidName(string name) =>
+        name.Length is > 0 and <= 64 && (char.IsLetter(name[0]) || name[0] == '_') && name.All(c => char.IsLetterOrDigit(c) || c == '_');
 }
 
 public sealed class ManualObjectList
@@ -58,6 +74,13 @@ public sealed class BalanceRule : ProjectEntry
     public string PropertyPath { get; set; } = "MaxPhysicalDamages";
     public RuleOperation Operation { get; set; } = RuleOperation.PercentChange;
     public double Value { get; set; } = 20.0;
+    /// <summary>For a Set on a True/False or choice field: the exact NDF value to write (e.g. True, 'armor', EVisionUnitType/Standard).</summary>
+    public string? SetValue { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ValueText => Operation == RuleOperation.Set && !string.IsNullOrWhiteSpace(SetValue)
+        ? SetValue!
+        : Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 public sealed class NdfOverride : ProjectEntry

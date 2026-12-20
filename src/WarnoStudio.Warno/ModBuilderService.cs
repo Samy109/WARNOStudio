@@ -57,6 +57,14 @@ public sealed class ModBuilderService
             return content??_vanilla.ReadText(paths,path);
         }
 
+        foreach (var group in project.Data.Tags.Where(t => t.Enabled && t.ObjectNames.Count > 0)
+                     .GroupBy(t => BuildFiles.Relative(WarnoRulePresets.Canonical(t.RelativeNdfPath)), StringComparer.OrdinalIgnoreCase))
+        {
+            var result = NdfPatcher.ApplyTags(Load(group.Key), group.ToList(), group.Key);
+            texts[group.Key] = result.PatchedText;
+            previews.AddRange(result.Edits);
+        }
+
         foreach (var op in project.Data.AdditiveOperations.Where(a => a.Enabled))
         {
             var key=BuildFiles.Relative(WarnoRulePresets.Canonical(op.RelativeNdfPath));
@@ -141,7 +149,8 @@ public sealed class ModBuilderService
 
         var errors=CrossFileIntegrityChecker.Check(project).Where(i=>i.Severity==IntegritySeverity.Error).ToList();
         if(errors.Count>0) throw new InvalidDataException(string.Join(Environment.NewLine,errors.Select(e=>e.Message)));
-        var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
+        var activeTags = project.Data.Tags.Where(t => t.Enabled && t.ObjectNames.Count > 0).ToList();
+        var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count+activeTags.Count>0;
         // Compiled Workshop mods ship the NDF source of what they changed, so the build works on text:
         // diff each mod against vanilla line by line, merge, apply the project's rules, then generate with Eugen's SDK.
         // Their art only exists cooked (Workshop mods never ship the PNG/FBX/WAV sources AssetCooker needs), so
@@ -259,10 +268,10 @@ public sealed class ModBuilderService
             ApplyEditableSourceMods(modSourceDir, activeSources, log, ct);
         }
 
-        if (activeAdditives.Count > 0 || activeRules.Count > 0 || activeOverrides.Count > 0)
+        if (hasData)
         {
-            var totalEdits = ApplyAllDataChangesToMod(modSourceDir, activeAdditives, activeRules, activeOverrides, project.Data.ManualLists, log);
-            log($"Applied {totalEdits} additive/rule/override edit(s).");
+            var totalEdits = ApplyAllDataChangesToMod(modSourceDir, activeTags, activeAdditives, activeRules, activeOverrides, project.Data.ManualLists, log);
+            log($"Applied {totalEdits} tag/additive/rule/override edit(s).");
         }
         Progress(0.60);
 
@@ -984,6 +993,7 @@ public sealed class ModBuilderService
 
     private static int ApplyAllDataChangesToMod(
         string modSourceDir,
+        IReadOnlyList<ProjectTag> tags,
         IReadOnlyList<AdditiveOperation> additives,
         IReadOnlyList<BalanceRule> rules,
         IReadOnlyList<NdfOverride> overrides,
@@ -1019,6 +1029,18 @@ public sealed class ModBuilderService
                 }
             }
             return target;
+        }
+
+        // Tags first, so additions and rules that filter on a tag see the units carrying it.
+        foreach (var group in tags.GroupBy(t => WarnoRulePresets.Canonical(t.RelativeNdfPath), StringComparer.OrdinalIgnoreCase))
+        {
+            var target = ResolveOrMaterialize(group.Key);
+            if (!File.Exists(target)) throw new FileNotFoundException($"Mod does not contain '{group.Key}' for tags {string.Join(", ", group.Select(t => t.Name))}.");
+            EnsureBackup(group.Key, target);
+            var result = NdfPatcher.ApplyTags(File.ReadAllText(target), group.ToList(), group.Key);
+            if (result.Edits.Count > 0) File.WriteAllText(target, result.PatchedText);
+            totalEdits += result.Edits.Count;
+            log($"  Tags {string.Join(", ", group.Select(t => t.Name))}: added to {result.Edits.Select(e => e.ObjectName).Distinct().Count()} object(s) in {Path.GetFileName(target)}");
         }
 
         foreach (var op in additives)

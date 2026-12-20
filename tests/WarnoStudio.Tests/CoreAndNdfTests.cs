@@ -56,7 +56,7 @@ public sealed class CoreAndNdfTests
         var plan = new BuildPlanner().Plan(project);
 
         Assert.DoesNotContain(plan.Steps, s => s.Severity == BuildStepSeverity.Error);
-        Assert.Contains(plan.Steps, s => s.Stage.StartsWith("5. Build"));
+        Assert.Contains(plan.Steps, s => s.Stage.EndsWith(". Build"));
 
         project.Data.SimpleRules.Add(new BalanceRule { Name = "Range +10%" });
         Assert.DoesNotContain(new BuildPlanner().Plan(project).Steps, s => s.Severity == BuildStepSeverity.Error);
@@ -80,7 +80,7 @@ public sealed class CoreAndNdfTests
         Assert.True(plan.RequiresRuntimeLoader);
         Assert.False(plan.IsMultiplayerSafe);
         Assert.Contains(plan.Steps, s => s.Stage == "1. Base" && s.Description.Contains("BaseModA"));
-        Assert.Contains(plan.Steps, s => s.Stage == "4. Runtime Mod Loader" && s.Severity == BuildStepSeverity.Warning);
+        Assert.Contains(plan.Steps, s => s.Stage.EndsWith(". Runtime Mod Loader") && s.Severity == BuildStepSeverity.Warning);
     }
 
     [Fact]

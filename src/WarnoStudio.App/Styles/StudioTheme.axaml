@@ -1,65 +1,266 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    WARNO Studio design system.
+    Type scale:  page title 24 · section title 17 · card title 15 · body 13 · label 12 · hint 12
+    Spacing:     4-point grid; cards pad 20 and sit 20 apart; form fields 16 apart; label → control 6
+    Controls:    34 high, 8 radius; one primary action per card
+  -->
   <Styles.Resources>
     <SolidColorBrush x:Key="StudioBgBrush" Color="#0D1117" />
     <SolidColorBrush x:Key="StudioSurfaceBrush" Color="#161B22" />
     <SolidColorBrush x:Key="StudioSurfaceAltBrush" Color="#1C222B" />
+    <SolidColorBrush x:Key="StudioSurfaceRaisedBrush" Color="#222935" />
     <SolidColorBrush x:Key="StudioBorderBrush" Color="#2A323F" />
+    <SolidColorBrush x:Key="StudioBorderStrongBrush" Color="#3A4452" />
     <SolidColorBrush x:Key="StudioAccentBrush" Color="#E5A93B" />
     <SolidColorBrush x:Key="StudioAccentHoverBrush" Color="#F0BA54" />
+    <SolidColorBrush x:Key="StudioAccentSoftBrush" Color="#2B2416" />
     <SolidColorBrush x:Key="StudioSuccessBrush" Color="#3FB950" />
     <SolidColorBrush x:Key="StudioWarningBrush" Color="#D29922" />
+    <SolidColorBrush x:Key="StudioDangerBrush" Color="#F85149" />
     <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#E6EDF3" />
+    <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#B1BAC4" />
     <SolidColorBrush x:Key="StudioTextMutedBrush" Color="#8B949E" />
+    <Thickness x:Key="CardPadding">20</Thickness>
+    <x:Double x:Key="ControlHeight">34</x:Double>
+    <!-- Fluent's own accent (check boxes, toggles, focus) follows the app's amber -->
+    <Color x:Key="SystemAccentColor">#E5A93B</Color>
+    <Color x:Key="SystemAccentColorDark1">#C99230</Color>
+    <Color x:Key="SystemAccentColorDark2">#A87A28</Color>
+    <Color x:Key="SystemAccentColorLight1">#F0BA54</Color>
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#0D1117" />
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#0D1117" />
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#0D1117" />
   </Styles.Resources>
 
   <Style Selector="Window">
     <Setter Property="Background" Value="{StaticResource StudioBgBrush}" />
     <Setter Property="Foreground" Value="{StaticResource StudioTextPrimaryBrush}" />
     <Setter Property="FontFamily" Value="Inter, Segoe UI, sans-serif" />
+    <Setter Property="FontSize" Value="13" />
   </Style>
 
+  <!-- Text -->
+  <Style Selector="TextBlock.h1">
+    <Setter Property="FontSize" Value="24" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="TextBlock.h2">
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.h3">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.lead">
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="LineHeight" Value="19" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextSecondaryBrush}" />
+    <Setter Property="Margin" Value="0,0,0,6" />
+  </Style>
+  <Style Selector="TextBlock.hint">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.overline">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="LetterSpacing" Value="0.6" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.step">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{StaticResource StudioAccentBrush}" />
+  </Style>
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- Surfaces -->
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{StaticResource StudioSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="10" />
-    <Setter Property="Padding" Value="16" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="{StaticResource CardPadding}" />
   </Style>
-
+  <Style Selector="Border.row">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,10" />
+  </Style>
+  <Style Selector="Border.empty">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="20,18" />
+  </Style>
   <Style Selector="Border.pill">
     <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="999" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.pill > TextBlock">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Border.pill.accent">
+    <Setter Property="Background" Value="{StaticResource StudioAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="#5A4520" />
+  </Style>
+  <Style Selector="Border.pill.accent > TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource StudioAccentBrush}" />
   </Style>
 
+  <!-- Inputs: one height, one radius -->
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="NumericUpDown">
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+
+  <!-- Buttons: default (secondary), primary, subtle, danger -->
+  <Style Selector="Button">
+    <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
   <Style Selector="Button.primary">
     <Setter Property="Background" Value="{StaticResource StudioAccentBrush}" />
     <Setter Property="Foreground" Value="#111418" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="14,8" />
   </Style>
-
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource StudioAccentHoverBrush}" />
     <Setter Property="Foreground" Value="#111418" />
   </Style>
+  <Style Selector="Button.subtle">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextSecondaryBrush}" />
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Foreground" Value="{StaticResource StudioDangerBrush}" />
+  </Style>
+  <Style Selector="Button.small">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="Button.chip">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
 
+  <!-- Segmented switch (RadioButtons in a Border.segmented) -->
+  <Style Selector="Border.segmented">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="RadioButton.segment">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="seg" Background="Transparent" CornerRadius="7" Padding="16,6" MinHeight="28">
+          <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="RadioButton.segment:pointerover /template/ Border#seg">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceRaisedBrush}" />
+  </Style>
+  <Style Selector="RadioButton.segment:checked /template/ Border#seg">
+    <Setter Property="Background" Value="{StaticResource StudioAccentBrush}" />
+  </Style>
+  <Style Selector="RadioButton.segment:checked">
+    <Setter Property="Foreground" Value="#111418" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Left navigation -->
   <Style Selector="Button.nav">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{StaticResource StudioTextMutedBrush}" />
+    <Setter Property="Foreground" Value="{StaticResource StudioTextSecondaryBrush}" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="FontSize" Value="14" />
   </Style>
-
   <Style Selector="Button.nav.active">
-    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="Background" Value="{StaticResource StudioAccentSoftBrush}" />
     <Setter Property="Foreground" Value="{StaticResource StudioAccentBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- List selection uses the app's accent, not Fluent's blue -->
+  <Style Selector="ListBoxItem">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,8" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceRaisedBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource StudioAccentSoftBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="#3A3020" />
+  </Style>
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="Foreground" Value="{StaticResource StudioTextPrimaryBrush}" />
+  </Style>
+
+  <Style Selector="Expander">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceAltBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource StudioBorderBrush}" />
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground">
+    <Setter Property="Background" Value="{StaticResource StudioSurfaceRaisedBrush}" />
   </Style>
 </Styles>

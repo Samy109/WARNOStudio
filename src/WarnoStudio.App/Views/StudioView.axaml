@@ -4,137 +4,95 @@
              xmlns:views="using:WarnoStudio.App.Views"
              xmlns:models="using:WarnoStudio.Core.Models"
              xmlns:services="using:WarnoStudio.Core.Services"
+             xmlns:svc="using:WarnoStudio.App.Services"
              xmlns:ndf="using:WarnoStudio.Ndf"
              xmlns:warno="using:WarnoStudio.Warno"
              x:Class="WarnoStudio.App.Views.StudioView"
              x:DataType="vm:StudioViewModel">
   <Grid RowDefinitions="Auto,*,Auto">
-    <!-- Unified Top Studio Bar -->
-    <Border Grid.Row="0"
-            Background="{StaticResource StudioSurfaceBrush}"
-            BorderBrush="{StaticResource StudioBorderBrush}"
-            BorderThickness="0,0,0,1"
-            Padding="18,12">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <Button Content="← Library" Command="{Binding BackToHomeCommand}" />
-          <TextBox Text="{Binding ProjectName}"
-                   Width="280"
-                   FontWeight="SemiBold"
-                   FontSize="15" />
-          <Border Classes="pill" VerticalAlignment="Center">
-            <TextBlock Text="{Binding CompatibilityBadge}"
-                       FontSize="11"
-                       Foreground="{StaticResource StudioAccentBrush}" />
-          </Border>
-        </StackPanel>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Button Content="Save Project" Command="{Binding SaveProjectCommand}" />
-          <Button Classes="primary"
-                  Content="Review &amp; Build"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.Build}" />
+    <!-- ============ TOP BAR ============ -->
+    <Border Grid.Row="0" Background="{StaticResource StudioSurfaceBrush}" BorderBrush="{StaticResource StudioBorderBrush}"
+            BorderThickness="0,0,0,1" Padding="20,12">
+      <Grid ColumnDefinitions="Auto,16,Auto,12,Auto,*,Auto">
+        <Button Classes="subtle" Content="← Projects" Command="{Binding BackToHomeCommand}" />
+        <TextBox Grid.Column="2" Text="{Binding ProjectName}" Width="320" FontWeight="SemiBold" FontSize="15"
+                 ToolTip.Tip="Project name (also the name of the built mod)" />
+        <Border Grid.Column="4" Classes="pill accent" VerticalAlignment="Center">
+          <TextBlock Text="{Binding CompatibilityBadge}" />
+        </Border>
+        <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="10">
+          <Button Content="Save" Command="{Binding SaveProjectCommand}" />
+          <Button Classes="primary" Content="Review &amp; build"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.Build}" />
         </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Studio Body: Persistent Left Layer Rail + Active Layer Surface -->
-    <Grid Grid.Row="1" ColumnDefinitions="240,*">
-      <!-- Left Sidebar -->
-      <Border Grid.Column="0"
-              Background="{StaticResource StudioSurfaceBrush}"
-              BorderBrush="{StaticResource StudioBorderBrush}"
-              BorderThickness="0,0,1,0"
-              Padding="14,18">
-        <StackPanel Spacing="6">
-          <TextBlock Text="MOD LAYERS"
-                     FontSize="11"
-                     FontWeight="Bold"
-                     Foreground="{StaticResource StudioTextMutedBrush}"
-                     Margin="10,0,0,8" />
-
-          <Button Classes="nav"
-                  Classes.active="{Binding IsSourcesActive}"
-                  Content="1. Base &amp; Sources"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.Sources}" />
-
-          <Button Classes="nav"
-                  Classes.active="{Binding IsDataActive}"
-                  Content="2. Units &amp; Data"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.Data}" />
-
-          <Button Classes="nav"
-                  Classes.active="{Binding IsScenariosActive}"
-                  Content="3. Maps &amp; Scenarios"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.Scenarios}" />
-
-          <Button Classes="nav"
-                  Classes.active="{Binding IsAiLogicActive}"
-                  Content="4. Runtime Mod Loader"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.AiLogic}" />
-
-          <Separator Margin="0,12" Background="{StaticResource StudioBorderBrush}" />
-
-          <Button Classes="nav"
-                  Classes.active="{Binding IsBuildActive}"
-                  Content="5. Review &amp; Build"
-                  Command="{Binding SelectSectionCommand}"
-                  CommandParameter="{x:Static vm:StudioSection.Build}" />
+    <Grid Grid.Row="1" ColumnDefinitions="232,*">
+      <!-- ============ LEFT NAVIGATION ============ -->
+      <Border Grid.Column="0" Background="{StaticResource StudioSurfaceBrush}" BorderBrush="{StaticResource StudioBorderBrush}"
+              BorderThickness="0,0,1,0" Padding="14,20">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="overline" Text="BUILD YOUR MOD" Margin="12,0,0,10" />
+          <Button Classes="nav" Classes.active="{Binding IsSourcesActive}" Content="1   Sources"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.Sources}" />
+          <Button Classes="nav" Classes.active="{Binding IsDataActive}" Content="2   Units &amp; data"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.Data}" />
+          <Button Classes="nav" Classes.active="{Binding IsScenariosActive}" Content="3   Maps &amp; scenarios"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.Scenarios}" />
+          <Button Classes="nav" Classes.active="{Binding IsAiLogicActive}" Content="4   Runtime loader"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.AiLogic}" />
+          <Separator Margin="8,12" Background="{StaticResource StudioBorderBrush}" />
+          <Button Classes="nav" Classes.active="{Binding IsBuildActive}" Content="5   Review &amp; build"
+                  Command="{Binding SelectSectionCommand}" CommandParameter="{x:Static vm:StudioSection.Build}" />
         </StackPanel>
       </Border>
 
-      <!-- Main Layer Canvas -->
+      <!-- ============ PAGES ============ -->
       <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
-        <Panel Margin="24">
-          <!-- LAYER 1: BASE & SOURCES -->
-          <StackPanel Spacing="18" IsVisible="{Binding IsSourcesActive}">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="4">
-                <TextBlock Text="1. Base &amp; Sources" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Start from Vanilla WARNO, or layer installed mods in priority order (top wins conflicts)."
-                           Foreground="{StaticResource StudioTextMutedBrush}" />
+        <Panel Margin="36,30,36,40" MaxWidth="1280" HorizontalAlignment="Stretch">
+
+          <!-- ======== 1. SOURCES ======== -->
+          <StackPanel Spacing="20" IsVisible="{Binding IsSourcesActive}">
+            <Grid ColumnDefinitions="*,24,Auto">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="h1" Text="Sources" />
+                <TextBlock Classes="lead" MaxWidth="760"
+                           Text="Choose the mods this project combines. With none, the build starts from vanilla WARNO. When mods change the same thing, the one higher in the list wins." />
               </StackPanel>
-              <Button Grid.Column="1"
-                      Classes="primary"
-                      Content="Analyze Merge Plan"
-                      IsEnabled="{Binding !IsMergePlanBusy}"
-                      Command="{Binding AnalyzeMergePlanCommand}"
-                      VerticalAlignment="Center" />
+              <Button Grid.Column="2" Classes="primary" Content="Analyze merge plan" VerticalAlignment="Center"
+                      IsEnabled="{Binding !IsMergePlanBusy}" Command="{Binding AnalyzeMergePlanCommand}" />
             </Grid>
 
-            <Grid ColumnDefinitions="1.2*,18,1*">
-              <Border Grid.Column="0" Classes="card">
-                <StackPanel Spacing="12">
-                  <TextBlock Text="Active Mod Stack (Priority Order)" FontWeight="SemiBold" FontSize="15" />
+            <Grid ColumnDefinitions="1.15*,20,1*">
+              <Border Classes="card">
+                <StackPanel Spacing="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="Your mod stack" />
+                    <TextBlock Classes="hint" Text="Top of the list has the highest priority." />
+                  </StackPanel>
+                  <Border Classes="empty" IsVisible="{Binding HasNoSourceEntries}">
+                    <TextBlock Classes="hint" Text="No mods yet: this project builds from vanilla WARNO. Add mods from the list on the right." />
+                  </Border>
                   <ItemsControl ItemsSource="{Binding SourceEntries}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:SourceModEntry">
-                        <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                BorderBrush="{StaticResource StudioBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12,8"
-                                Margin="0,0,0,8">
-                          <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel>
-                              <TextBlock Text="{Binding ModName}" FontWeight="SemiBold" />
-                              <TextBlock Text="{Binding Kind}" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" />
+                        <Border Classes="row" Margin="0,0,0,8">
+                          <Grid ColumnDefinitions="*,12,Auto">
+                            <StackPanel Spacing="4" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding ModName}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                              <Border Classes="pill" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding Kind, Converter={x:Static svc:DisplayName.Instance}}" Foreground="{StaticResource StudioTextSecondaryBrush}" />
+                              </Border>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                              <Button Content="↑"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).MoveSourceUpCommand}"
-                                      CommandParameter="{Binding}" />
-                              <Button Content="↓"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).MoveSourceDownCommand}"
-                                      CommandParameter="{Binding}" />
-                              <Button Content="Remove"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveSourceModCommand}"
-                                      CommandParameter="{Binding}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <Button Classes="small" Content="↑" ToolTip.Tip="Higher priority"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).MoveSourceUpCommand}" CommandParameter="{Binding}" />
+                              <Button Classes="small" Content="↓" ToolTip.Tip="Lower priority"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).MoveSourceDownCommand}" CommandParameter="{Binding}" />
+                              <Button Classes="small subtle" Content="Remove"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveSourceModCommand}" CommandParameter="{Binding}" />
                             </StackPanel>
                           </Grid>
                         </Border>
@@ -145,224 +103,195 @@
               </Border>
 
               <Border Grid.Column="2" Classes="card">
-                <StackPanel Spacing="12">
-                  <TextBlock Text="Add from Installed Mods" FontWeight="SemiBold" FontSize="15" />
-                  <ScrollViewer MaxHeight="260">
-                    <ItemsControl ItemsSource="{Binding AvailableMods}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="warno:InstalledMod">
-                          <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                  CornerRadius="6"
-                                  Padding="10,8"
-                                  Margin="0,0,0,6">
-                            <Grid ColumnDefinitions="*,Auto">
-                              <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                              <Button Grid.Column="1"
-                                      Content="+ Add"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddSourceModCommand}"
-                                      CommandParameter="{Binding}" />
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </ScrollViewer>
+                <StackPanel Spacing="14">
+                  <TextBlock Classes="h3" Text="Installed mods" />
+                  <TextBox Text="{Binding InstalledModSearch}" Watermark="Search installed mods…" />
+                  <ListBox ItemsSource="{Binding FilteredAvailableMods}" Height="380" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="warno:InstalledMod">
+                        <Grid ColumnDefinitions="*,10,Auto" Margin="0,2">
+                          <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Classes="hint" FontSize="11" Text="{Binding Kind, Converter={x:Static svc:DisplayName.Instance}}" />
+                          </StackPanel>
+                          <Button Grid.Column="2" Classes="small" Content="Add"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddSourceModCommand}" CommandParameter="{Binding}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
                 </StackPanel>
               </Border>
             </Grid>
 
-            <!-- Live File-by-File Merge Plan Inspector -->
             <Border Classes="card">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto,12,220">
-                  <StackPanel Spacing="2">
-                    <TextBlock Text="Merge Plan &amp; Conflict Inspector" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding MergePlanSummary}" Foreground="{StaticResource StudioAccentBrush}" FontSize="12" />
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="*,16,Auto,12,240">
+                  <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Classes="h3" Text="Merge plan" />
+                    <TextBlock Classes="hint" Text="{Binding MergePlanSummary}" />
                   </StackPanel>
-                  <CheckBox Grid.Column="1" Content="Conflicts &amp; 3-way merges only" IsChecked="{Binding ShowConflictsOnly}" VerticalAlignment="Center" />
-                  <TextBox Grid.Column="3" Text="{Binding MergePlanSearch}" Watermark="Filter files or mods..." VerticalAlignment="Center" />
+                  <CheckBox Grid.Column="2" Content="Conflicts only" IsChecked="{Binding ShowConflictsOnly}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="4" Text="{Binding MergePlanSearch}" Watermark="Filter files or mods…" VerticalAlignment="Center" />
                 </Grid>
-
-                <ItemsControl ItemsSource="{Binding MergePlanNotes}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                      <TextBlock Text="{Binding}" Foreground="{StaticResource StudioWarningBrush}" FontSize="12" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- Column Header for Dedicated Clickable Conflict Table -->
-                <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="10,0,10,0">
-                  <TextBlock Grid.Column="0" Text="FILE PATH" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
-                  <TextBlock Grid.Column="1" Text="RESOLUTION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
-                  <TextBlock Grid.Column="2" Text="WINNER" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
-                  <TextBlock Grid.Column="3" Text="DETAIL / COMPETING MODS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudioTextMutedBrush}" />
-                </Grid>
-
-                <ListBox ItemsSource="{Binding FilteredMergeDecisions}"
-                         SelectedItem="{Binding SelectedMergeDecision}"
-                         MaxHeight="260"
-                         Background="{StaticResource StudioSurfaceAltBrush}"
-                         CornerRadius="8">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="warno:FileMergeDecision">
-                      <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="4,3">
-                        <TextBlock Grid.Column="0" Text="{Binding RelativePath}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
-                        <TextBlock Grid.Column="2" Text="{Binding WinningMod}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="3" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
-                      </Grid>
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
-
-                <!-- Selected Conflict Inspector & Quick-Resolve Bar -->
-                <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                        BorderBrush="{StaticResource StudioBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="12,8">
-                  <Grid ColumnDefinitions="*,12,Auto">
-                    <TextBlock Grid.Column="0"
-                               Text="{Binding SelectedConflictDetail}"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="2"
-                            Classes="primary"
-                            Content="Promote Competing Mod to #1"
-                            IsVisible="{Binding CanPromoteCompetingMod}"
-                            Command="{Binding PromoteCompetingModCommand}"
-                            VerticalAlignment="Center" />
-                  </Grid>
+                <Border Classes="empty" IsVisible="{Binding HasNoMergeDecisions}">
+                  <TextBlock Classes="hint" Text="Press Analyze merge plan to see every file each mod changes, and how files changed by more than one mod are combined." />
                 </Border>
+                <StackPanel Spacing="10" IsVisible="{Binding HasMergeDecisions}">
+                  <ItemsControl ItemsSource="{Binding MergePlanNotes}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Classes="hint" Text="{Binding}" Foreground="{StaticResource StudioWarningBrush}" Margin="0,0,0,4" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="14,0">
+                    <TextBlock Classes="overline" Text="FILE" />
+                    <TextBlock Grid.Column="1" Classes="overline" Text="HOW IT'S MERGED" />
+                    <TextBlock Grid.Column="2" Classes="overline" Text="WINS" />
+                    <TextBlock Grid.Column="3" Classes="overline" Text="DETAIL" />
+                  </Grid>
+                  <ListBox ItemsSource="{Binding FilteredMergeDecisions}" SelectedItem="{Binding SelectedMergeDecision}"
+                           Height="300" Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="8">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="warno:FileMergeDecision">
+                        <Grid ColumnDefinitions="1.6*,0.8*,0.9*,1.3*" Margin="4,2">
+                          <TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RelativePath}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Kind, Converter={x:Static svc:DisplayName.Instance}}" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
+                          <TextBlock Grid.Column="2" Text="{Binding WinningMod}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="3" Text="{Binding Detail}" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                  <Border Classes="row">
+                    <Grid ColumnDefinitions="*,12,Auto">
+                      <TextBlock Text="{Binding SelectedConflictDetail}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Classes="primary" Content="Make this mod win" IsVisible="{Binding CanPromoteCompetingMod}"
+                              Command="{Binding PromoteCompetingModCommand}" />
+                    </Grid>
+                  </Border>
+                </StackPanel>
               </StackPanel>
             </Border>
           </StackPanel>
 
-          <!-- LAYER 2: UNITS & DATA (UNIFIED SIMPLE | ADVANCED) -->
-          <StackPanel Spacing="18" IsVisible="{Binding IsDataActive}">
-            <Grid ColumnDefinitions="*,16,Auto">
-              <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="2. Units &amp; Data" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Author custom balance rules or browse &amp; override real WARNO NDF files — both compile into this mod."
-                           Foreground="{StaticResource StudioTextMutedBrush}"
-                           TextWrapping="Wrap" />
+          <!-- ======== 2. UNITS & DATA ======== -->
+          <StackPanel Spacing="20" IsVisible="{Binding IsDataActive}">
+            <Grid ColumnDefinitions="*,24,Auto">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="h1" Text="Units &amp; data" />
+                <TextBlock Classes="lead" MaxWidth="760"
+                           Text="Change unit and weapon stats with balance rules, group units with your own tags, or edit any value in the game's files directly." />
               </StackPanel>
-
-              <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="Import Profile" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding ImportDataProfileCommand}" />
-                <Button Content="Export Profile" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding ExportDataProfileCommand}" />
-                <Button Content="Simple Rules" FontSize="12" Padding="10,5" Margin="0,0,6,4" Command="{Binding SetSimpleModeCommand}" />
-                <Button Classes="primary" Content="Advanced NDF" FontSize="12" Padding="10,5" Margin="0,0,0,4" Command="{Binding SetAdvancedModeCommand}" />
-              </WrapPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="subtle" Content="Import profile" Command="{Binding ImportDataProfileCommand}" />
+                <Button Classes="subtle" Content="Export profile" Command="{Binding ExportDataProfileCommand}" />
+              </StackPanel>
             </Grid>
 
-            <!-- SIMPLE RULES MODE -->
-            <StackPanel Spacing="16" IsVisible="{Binding IsSimpleDataMode}">
-              <!-- Interactive Rule Composer -->
+            <Border Classes="segmented" HorizontalAlignment="Left">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <RadioButton Classes="segment" GroupName="datamode" Content="Balance rules" IsChecked="{Binding IsRulesModeSelected}" />
+                <RadioButton Classes="segment" GroupName="datamode" Content="Tags" IsChecked="{Binding IsTagsModeSelected}" />
+                <RadioButton Classes="segment" GroupName="datamode" Content="Edit game files" IsChecked="{Binding IsEditModeSelected}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Balance rules -->
+            <StackPanel Spacing="20" IsVisible="{Binding IsSimpleDataMode}">
               <Border Classes="card">
-                <StackPanel Spacing="12">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Create Balance Rule" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <ItemsControl Grid.Column="1" ItemsSource="{Binding RulePresets}">
+                <StackPanel Spacing="18">
+                  <Grid ColumnDefinitions="*,16,Auto">
+                    <StackPanel Spacing="4">
+                      <TextBlock Classes="h3" Text="Create a balance rule" />
+                      <TextBlock Classes="hint" Text="A rule changes one field on every unit it applies to, e.g. +25% health on all tanks." />
+                    </StackPanel>
+                    <ProgressBar Grid.Column="2" IsIndeterminate="True" Width="120" Height="4" VerticalAlignment="Center"
+                                 IsVisible="{Binding IsRuleCatalogLoading}" Foreground="{StaticResource StudioAccentBrush}" />
+                  </Grid>
+
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Classes="hint" Text="Start from:" VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <ItemsControl ItemsSource="{Binding RulePresets}">
                       <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <StackPanel Orientation="Horizontal" Spacing="6" />
-                        </ItemsPanelTemplate>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:BalanceRule">
-                          <Button Content="{Binding Name}"
-                                  FontSize="11"
-                                  Padding="8,4"
-                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyPresetCommand}"
-                                  CommandParameter="{Binding}" />
+                          <Button Classes="chip" Content="{Binding Name}" Margin="0,0,8,8"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyPresetCommand}" CommandParameter="{Binding}" />
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                  </Grid>
+                  </WrapPanel>
 
-                  <Grid ColumnDefinitions="1.2*,12,1.6*,12,1*" RowDefinitions="Auto,Auto">
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Rule Name" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding NewRuleName}" Watermark="e.g. Tank Health +25%" />
+                  <Grid ColumnDefinitions="2*,20,1*,12,1*" RowDefinitions="Auto,Auto,18,Auto,Auto,18,Auto,Auto">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="Game file" />
+                    <ComboBox Grid.Row="1" Grid.Column="0" ItemsSource="{Binding CommonNdfFiles}" SelectedItem="{Binding NewRuleNdfPath}"
+                              MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
+                    <TextBlock Grid.Row="0" Grid.Column="2" Grid.ColumnSpan="3" Classes="label" Text="Apply to" />
+                    <ComboBox Grid.Row="1" Grid.Column="2" ItemsSource="{Binding FilterKinds}" SelectedItem="{Binding SelectedFilterKind}" HorizontalAlignment="Stretch" />
+                    <ComboBox Grid.Row="1" Grid.Column="4" ItemsSource="{Binding FilterValueOptions}" SelectedItem="{Binding SelectedFilterValue}"
+                              IsVisible="{Binding IsFilterValueVisible}" PlaceholderText="Choose…" MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
 
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="WARNO NDF File" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <ComboBox Grid.Row="1" Grid.Column="2"
-                              ItemsSource="{Binding CommonNdfFiles}"
-                              SelectedItem="{Binding NewRuleNdfPath}"
-                              HorizontalAlignment="Stretch" />
+                    <TextBlock Grid.Row="3" Grid.Column="0" Classes="label" Text="Field to change" />
+                    <ComboBox Grid.Row="4" Grid.Column="0" ItemsSource="{Binding PropertyOptions}" SelectedItem="{Binding SelectedRuleProperty}"
+                              PlaceholderText="Choose a field…" MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
+                    <TextBlock Grid.Row="3" Grid.Column="2" Classes="label" Text="How" />
+                    <ComboBox Grid.Row="4" Grid.Column="2" ItemsSource="{Binding AvailableRuleOperations}" SelectedItem="{Binding SelectedRuleOperation}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:RuleOperation">
+                          <TextBlock Text="{Binding Converter={x:Static svc:DisplayName.Instance}}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Row="3" Grid.Column="4" Classes="label" Text="Value" />
+                    <NumericUpDown Grid.Row="4" Grid.Column="4" IsVisible="{Binding IsNumberRuleValue}" Value="{Binding NewRuleNumber}"
+                                   Increment="1" FormatString="0.####" HorizontalAlignment="Stretch" />
+                    <ComboBox Grid.Row="4" Grid.Column="4" IsVisible="{Binding IsChoiceRuleValue}" ItemsSource="{Binding RuleChoiceValues}"
+                              SelectedItem="{Binding NewRuleSetValue}" MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
 
-                    <TextBlock Grid.Row="0" Grid.Column="4" Text="Target Filter (blank = all)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewRuleFilter}" Watermark="Factory:Tanks, Tag:Reco, Name:Abrams" />
-                  </Grid>
-
-                  <Grid ColumnDefinitions="1.4*,12,1*,12,0.8*,12,Auto" RowDefinitions="Auto,Auto">
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Property Name" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding NewRuleProperty}" Watermark="e.g. MaxPhysicalDamages" />
-
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Operation" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <ComboBox Grid.Row="1" Grid.Column="2"
-                              ItemsSource="{Binding RuleOperations}"
-                              SelectedItem="{Binding NewRuleOperation}"
-                              HorizontalAlignment="Stretch" />
-
-                    <TextBlock Grid.Row="0" Grid.Column="4" Text="Value" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewRuleValueText}" Watermark="e.g. 25" />
-
-                    <Button Grid.Row="1" Grid.Column="6"
-                            Classes="primary"
-                            Content="+ Add / Save Rule"
+                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Rule name" />
+                    <TextBox Grid.Row="7" Grid.Column="0" Text="{Binding NewRuleName}" Watermark="Filled in for you; type your own if you like" />
+                    <TextBlock Grid.Row="7" Grid.Column="2" Classes="hint" Text="{Binding RuleValueHint}" VerticalAlignment="Center" />
+                    <Button Grid.Row="7" Grid.Column="4" Classes="primary" Content="Add rule" HorizontalAlignment="Stretch"
                             Command="{Binding AddCustomBalanceRuleCommand}" />
                   </Grid>
                 </StackPanel>
               </Border>
 
-              <!-- Active Rules List -->
               <Border Classes="card">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="14">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Active Balance Rules" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Classes="primary"
-                            Content="Preview Against WARNO"
-                            IsEnabled="{Binding !IsPreviewBusy}"
-                            Command="{Binding PreviewDataChangesCommand}" />
+                    <TextBlock Classes="h3" Text="Rules in this project" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="Preview changes" IsEnabled="{Binding !IsPreviewBusy}" Command="{Binding PreviewDataChangesCommand}" />
                   </Grid>
-
+                  <Border Classes="empty" IsVisible="{Binding HasNoSimpleRules}">
+                    <TextBlock Classes="hint" Text="No rules yet. Create one above, or start from one of the examples." />
+                  </Border>
                   <ItemsControl ItemsSource="{Binding SimpleRules}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:BalanceRule">
-                        <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                BorderBrush="{StaticResource StudioBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12,10"
-                                Margin="0,0,0,8">
+                        <Border Classes="row" Margin="0,0,0,8">
                           <Grid ColumnDefinitions="Auto,*,Auto">
-                            <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,10,0" />
-                            <StackPanel Grid.Column="1" Spacing="2">
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                              <TextBlock Foreground="{StaticResource StudioTextMutedBrush}" FontSize="12">
-                                <Run Text="{Binding RelativeNdfPath}" />
-                                <Run Text=" • Filter: " />
-                                <Run Text="{Binding TargetFilter}" />
-                                <Run Text=" • " />
+                            <CheckBox IsChecked="{Binding Enabled}" Margin="0,0,12,0" ToolTip.Tip="Include this rule in the build" />
+                            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Classes="hint" TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding PropertyPath}" />
-                                <Run Text=" (" />
-                                <Run Text="{Binding Operation}" />
-                                <Run Text=" " />
-                                <Run Text="{Binding Value}" />
-                                <Run Text=")" />
+                                <Run Text="·" />
+                                <Run Text="{Binding Operation, Converter={x:Static svc:DisplayName.Instance}}" />
+                                <Run Text="{Binding ValueText}" />
+                                <Run Text="·" />
+                                <Run Text="{Binding TargetFilter}" />
                               </TextBlock>
                             </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                              <Button Content="Edit"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).EditBalanceRuleCommand}"
-                                      CommandParameter="{Binding}" />
-                              <Button Content="Remove"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveBalanceRuleCommand}"
-                                      CommandParameter="{Binding}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <Button Classes="small" Content="Edit"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).EditBalanceRuleCommand}" CommandParameter="{Binding}" />
+                              <Button Classes="small subtle" Content="Remove"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveBalanceRuleCommand}" CommandParameter="{Binding}" />
                             </StackPanel>
                           </Grid>
                         </Border>
@@ -372,32 +301,30 @@
                 </StackPanel>
               </Border>
 
-              <!-- Live Before/After Preview Results -->
               <Border Classes="card">
-                <StackPanel Spacing="10">
-                  <TextBlock Text="Live WARNO Preview" FontSize="15" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding PreviewSummary}" Foreground="{StaticResource StudioAccentBrush}" FontSize="12" />
-                  <ScrollViewer MaxHeight="260">
+                <StackPanel Spacing="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="Preview" />
+                    <TextBlock Classes="hint" Text="{Binding PreviewSummary}" />
+                  </StackPanel>
+                  <Border Classes="empty" IsVisible="{Binding HasNoPreviewEdits}">
+                    <TextBlock Classes="hint" Text="Press Preview changes to see every value your rules, tags and edits change, old → new, against the real game files." />
+                  </Border>
+                  <ScrollViewer MaxHeight="320" IsVisible="{Binding HasPreviewEdits}">
                     <ItemsControl ItemsSource="{Binding PreviewEdits}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:RuleEditPreview">
-                          <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                  CornerRadius="6"
-                                  Padding="10,6"
-                                  Margin="0,0,0,4">
+                          <Border Classes="row" Margin="0,0,0,6" Padding="12,8">
                             <Grid ColumnDefinitions="1.5*,1*,1.2*" RowDefinitions="Auto,Auto">
-                              <TextBlock Grid.Column="0" Text="{Binding ObjectName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Grid.Column="1" Text="{Binding PropertyName}" Foreground="{StaticResource StudioTextMutedBrush}" FontSize="12" />
-                              <TextBlock Grid.Column="2" FontSize="12">
+                              <TextBlock Text="{Binding ObjectName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="1" Text="{Binding PropertyName}" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Column="2">
                                 <Run Text="{Binding OldValue}" Foreground="{StaticResource StudioTextMutedBrush}" />
                                 <Run Text="  →  " Foreground="{StaticResource StudioAccentBrush}" />
                                 <Run Text="{Binding NewValue}" Foreground="{StaticResource StudioSuccessBrush}" FontWeight="SemiBold" />
                               </TextBlock>
-                              <TextBlock Grid.Row="1" Grid.ColumnSpan="3"
-                                         IsVisible="{Binding HasWarning}"
-                                         Text="{Binding Warning, StringFormat='⚠ {0}'}"
-                                         Foreground="{StaticResource StudioWarningBrush}"
-                                         FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                              <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="hint" IsVisible="{Binding HasWarning}"
+                                         Text="{Binding Warning, StringFormat='⚠ {0}'}" Foreground="{StaticResource StudioWarningBrush}" Margin="0,4,0,0" />
                             </Grid>
                           </Border>
                         </DataTemplate>
@@ -408,398 +335,571 @@
               </Border>
             </StackPanel>
 
-            <!-- ADVANCED NDF MODE -->
-            <StackPanel Spacing="16" IsVisible="{Binding IsAdvancedNdfMode}">
-              <!-- Live NDF File Browser -->
+            <!-- Tags -->
+            <Grid ColumnDefinitions="300,20,*" IsVisible="{Binding IsTagsMode}">
+              <Border Classes="card" VerticalAlignment="Top">
+                <StackPanel Spacing="14">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="Your tags" />
+                    <TextBlock Classes="hint" Text="A tag is written into each chosen unit's tag list when the mod is built, so rules (and the game) can pick those units out." />
+                  </StackPanel>
+                  <Grid ColumnDefinitions="*,8,Auto">
+                    <TextBox Text="{Binding NewTagName}" Watermark="New tag, e.g. HeavyTank" />
+                    <Button Grid.Column="2" Classes="primary" Content="Create" Command="{Binding CreateTagCommand}" />
+                  </Grid>
+                  <Border Classes="empty" IsVisible="{Binding HasNoTags}">
+                    <TextBlock Classes="hint" Text="No tags yet. Name one above (letters, digits and _)." />
+                  </Border>
+                  <ListBox ItemsSource="{Binding ProjectTags}" SelectedItem="{Binding SelectedProjectTag}" MaxHeight="420" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="models:ProjectTag">
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                          <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            <TextBlock Classes="hint" FontSize="11">
+                              <Run Text="{Binding ObjectNames.Count}" />
+                              <Run Text="unit(s)" />
+                            </TextBlock>
+                          </StackPanel>
+                          <Button Grid.Column="1" Classes="small subtle" Content="Delete"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).DeleteTagCommand}" CommandParameter="{Binding}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </StackPanel>
+              </Border>
+
+              <Border Grid.Column="2" Classes="card">
+                <Panel>
+                  <StackPanel IsVisible="{Binding !HasSelectedTag}" Margin="0,40" HorizontalAlignment="Center" Spacing="6">
+                    <TextBlock Classes="h3" Text="Create or pick a tag" HorizontalAlignment="Center" />
+                    <TextBlock Classes="hint" MaxWidth="420" TextAlignment="Center"
+                               Text="Then tick the units that should carry it. You can narrow the list by factory or by a tag the game already uses." />
+                  </StackPanel>
+                  <StackPanel Spacing="14" IsVisible="{Binding HasSelectedTag}">
+                    <Grid ColumnDefinitions="*,12,220,8,Auto">
+                      <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Classes="h3" Text="Units with this tag" />
+                        <TextBlock Classes="hint" Text="{Binding SelectedTagSummary}" />
+                      </StackPanel>
+                      <TextBox Grid.Column="2" Text="{Binding NewTagName}" Watermark="Tag name" VerticalAlignment="Center" />
+                      <Button Grid.Column="4" Content="Rename" Command="{Binding RenameSelectedTagCommand}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,12,170,8,200">
+                      <TextBox Text="{Binding TagUnitSearch}" Watermark="Search units…" />
+                      <ComboBox Grid.Column="2" ItemsSource="{Binding TagFilterKinds}" SelectedItem="{Binding TagFilterKind}" HorizontalAlignment="Stretch" />
+                      <ComboBox Grid.Column="4" ItemsSource="{Binding TagFilterValueOptions}" SelectedItem="{Binding TagFilterValue}"
+                                IsVisible="{Binding IsTagFilterValueVisible}" PlaceholderText="Choose…" MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*,Auto,8,Auto">
+                      <CheckBox Content="Only units with this tag" IsChecked="{Binding TagShowMembersOnly}" />
+                      <TextBlock Grid.Column="1" Classes="hint" Text="{Binding TagUnitListSummary}" VerticalAlignment="Center" Margin="16,0" />
+                      <Button Grid.Column="2" Content="Tag all shown" Command="{Binding TagAllShownCommand}" />
+                      <Button Grid.Column="4" Classes="subtle" Content="Untag all shown" Command="{Binding UntagAllShownCommand}" />
+                    </Grid>
+                    <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsTagUnitsLoading}" Foreground="{StaticResource StudioAccentBrush}" />
+                    <ListBox ItemsSource="{Binding TagUnitRows}" Height="480" Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="8">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TagUnitRow">
+                          <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,0">
+                            <CheckBox IsChecked="{Binding IsMember}" Margin="0,0,8,0" />
+                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                            <Border Grid.Column="2" Classes="pill" IsVisible="{Binding Factory, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                              <TextBlock Text="{Binding Factory}" Foreground="{StaticResource StudioTextSecondaryBrush}" />
+                            </Border>
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </StackPanel>
+                </Panel>
+              </Border>
+            </Grid>
+
+            <!-- Edit game files -->
+            <StackPanel Spacing="20" IsVisible="{Binding IsEditModeSelected}">
               <Border Classes="card">
-                <StackPanel Spacing="12">
-                  <!-- Open Multi-File NDF Tabs -->
-                  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding HasOpenNdfTabs}">
+                <StackPanel Spacing="16">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="Edit any value in the game's files" />
+                    <TextBlock Classes="hint" Text="Open a file, pick an object, change its values. Changes are kept in this project and applied when you build; the game's own files are never modified." />
+                  </StackPanel>
+                  <TextBlock Classes="step" Text="1  Open a game file" />
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Classes="hint" Text="Common:" VerticalAlignment="Center" Margin="0,0,10,8" />
+                    <ItemsControl ItemsSource="{Binding QuickNdfFiles}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:QuickNdfFile">
+                          <Button Classes="chip" Content="{Binding Title}" Margin="0,0,8,8" ToolTip.Tip="{Binding Path}"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).OpenNdfFileCommand}" CommandParameter="{Binding Path}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </WrapPanel>
+                  <Grid ColumnDefinitions="240,10,*,10,Auto">
+                    <TextBox Text="{Binding NdfFileFilterQuery}" Watermark="Search all game files…" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding FilteredNdfFiles}" SelectedItem="{Binding FileToOpen}"
+                              PlaceholderText="…or choose any file to open" MaxDropDownHeight="420" HorizontalAlignment="Stretch" />
+                    <Button Grid.Column="4" Classes="subtle" Content="Open a local .ndf…" Command="{Binding BrowseCustomNdfFileCommand}" />
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsNdfFileLoading}">
+                    <ProgressBar IsIndeterminate="True" Width="160" Height="4" VerticalAlignment="Center" Foreground="{StaticResource StudioAccentBrush}" />
+                    <TextBlock Classes="hint" Text="{Binding NdfBrowserStatus}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasOpenNdfTabs}">
+                    <TextBlock Classes="hint" Text="Open:" VerticalAlignment="Center" />
                     <ItemsControl ItemsSource="{Binding OpenNdfTabs}">
                       <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <StackPanel Orientation="Horizontal" Spacing="6" />
-                        </ItemsPanelTemplate>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:NdfFileTab">
-                          <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                  BorderBrush="{StaticResource StudioBorderBrush}"
-                                  BorderThickness="1"
-                                  CornerRadius="6"
-                                  Padding="4,2">
-                            <StackPanel Orientation="Horizontal" Spacing="4">
-                              <Button Content="{Binding Title}"
-                                      FontSize="11"
-                                      Padding="6,3"
-                                      Background="Transparent"
-                                      BorderThickness="0"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectNdfTabCommand}"
-                                      CommandParameter="{Binding}" />
-                              <Button Content="×"
-                                      FontSize="11"
-                                      Padding="5,2"
-                                      Background="Transparent"
-                                      BorderThickness="0"
-                                      Foreground="{StaticResource StudioTextMutedBrush}"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).CloseNdfTabCommand}"
-                                      CommandParameter="{Binding}" />
+                          <Border Classes="pill" Margin="0,0,8,0" Padding="4,1">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                              <Button Classes="small subtle" Content="{Binding Title}" ToolTip.Tip="{Binding RelativePath}"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectNdfTabCommand}" CommandParameter="{Binding}" />
+                              <Button Classes="small subtle" Content="×" ToolTip.Tip="Close"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).CloseNdfTabCommand}" CommandParameter="{Binding}" />
                             </StackPanel>
                           </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                  </ScrollViewer>
-
-                  <!-- Custom NDF File Filter, Picker & Local Browse -->
-                  <Grid ColumnDefinitions="180,8,*,8,Auto,8,Auto,8,180">
-                    <TextBox Grid.Column="0" Text="{Binding NdfFileFilterQuery}" Watermark="Filter 4,966 NDFs..." />
-                    <ComboBox Grid.Column="2"
-                              ItemsSource="{Binding FilteredNdfFiles}"
-                              SelectedItem="{Binding SelectedNdfFile}"
-                              HorizontalAlignment="Stretch" />
-                    <Button Grid.Column="4" Classes="primary" Content="Load Tab" Command="{Binding LoadNdfFileCommand}" />
-                    <Button Grid.Column="6" Content="Browse .ndf..." Command="{Binding BrowseCustomNdfFileCommand}" />
-                    <TextBox Grid.Column="8" Text="{Binding NdfSearchQuery}" Watermark="Search objects..." />
-                  </Grid>
-
-                  <Grid ColumnDefinitions="*,Auto,8,Auto">
-                    <TextBlock Text="{Binding NdfBrowserStatus}" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Content="+ Add Selected to Manual List" FontSize="11" Command="{Binding AddSelectedObjectToManualListCommand}" VerticalAlignment="Center" />
-                    <Image Grid.Column="3"
-                           Source="{Binding SelectedUnitPortrait}"
-                           MaxHeight="52"
-                           MaxWidth="96"
-                           Stretch="Uniform" />
-                  </Grid>
-
-                  <Grid ColumnDefinitions="1*,14,1.3*" Height="260">
-                    <ListBox Grid.Column="0"
-                             ItemsSource="{Binding FilteredNdfObjects}"
-                             SelectedItem="{Binding SelectedNdfObject}"
-                             Background="{StaticResource StudioSurfaceAltBrush}"
-                             CornerRadius="8">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="ndf:NdfObject">
-                          <StackPanel Margin="4,2">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
-                            <TextBlock Text="{Binding TypeName}" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" />
-                          </StackPanel>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <ScrollViewer Grid.Column="2" Background="{StaticResource StudioSurfaceAltBrush}">
-                      <ItemsControl ItemsSource="{Binding SelectedObjectProperties}" Margin="8">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:NdfPropertyRow">
-                            <Grid ColumnDefinitions="1.1*,1*,Auto" Margin="0,0,0,6">
-                              <TextBlock Grid.Column="0" Text="{Binding PropertyName}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Grid.Column="1" Text="{Binding ValueText}" FontSize="12" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                              <Button Grid.Column="2"
-                                      Content="Edit"
-                                      FontSize="11"
-                                      Padding="8,3"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectPropertyForOverrideCommand}"
-                                      CommandParameter="{Binding}" />
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </ScrollViewer>
-                  </Grid>
+                  </StackPanel>
                 </StackPanel>
               </Border>
 
-              <!-- Direct Override Composer + List -->
+                <Border Classes="card">
+                  <Panel>
+                    <StackPanel IsVisible="{Binding HasNoLoadedNdfFile}" Spacing="6" Margin="0,48" HorizontalAlignment="Center">
+                      <TextBlock Classes="h3" Text="No file open yet" HorizontalAlignment="Center" />
+                      <TextBlock Classes="hint" MaxWidth="460" TextAlignment="Center"
+                                 Text="Open a file above. Most unit stats (health, speed, cost) are in Units; weapon stats are in Ammunition." />
+                    </StackPanel>
+                    <Grid ColumnDefinitions="270,24,*" IsVisible="{Binding HasLoadedNdfFile}">
+                      <StackPanel Spacing="10">
+                        <TextBlock Classes="step" Text="2  Pick an object" />
+                        <TextBox Text="{Binding NdfSearchQuery}" Watermark="Search by name or type…" />
+                        <ListBox ItemsSource="{Binding FilteredNdfObjects}" SelectedItem="{Binding SelectedNdfObject}" Height="540"
+                                 Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="8">
+                          <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="ndf:NdfObject">
+                              <StackPanel Margin="0,2" Spacing="1">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                <TextBlock Classes="hint" FontSize="11" Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+                            </DataTemplate>
+                          </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Classes="hint" Text="{Binding NdfBrowserStatus}" />
+                      </StackPanel>
+
+                      <StackPanel Grid.Column="2" Spacing="10">
+                        <TextBlock Classes="step" Text="3  Change its values" />
+                        <TextBlock Classes="hint" IsVisible="{Binding ShowPickObjectHint}" Margin="0,30,0,0"
+                                   Text="Pick an object on the left to see its values here." />
+                        <StackPanel Spacing="12" IsVisible="{Binding HasSelectedNdfObject}">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                              <TextBlock Classes="h3" Text="{Binding SelectedNdfObjectName}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Classes="hint" Text="{Binding SelectedNdfObjectType}" />
+                            </StackPanel>
+                            <Image Grid.Column="1" Source="{Binding SelectedUnitPortrait}" MaxHeight="56" MaxWidth="104" Stretch="Uniform" />
+                          </Grid>
+                          <Grid ColumnDefinitions="*,14,Auto">
+                            <TextBox Text="{Binding PropertySearch}" Watermark="Find a field (e.g. Speed, Cost, Range)…" />
+                            <CheckBox Grid.Column="2" Content="Only fields I changed" IsChecked="{Binding ShowChangedFieldsOnly}" />
+                          </Grid>
+                          <Grid ColumnDefinitions="1.6*,1.1*,1.4*,176" Margin="20,0">
+                            <TextBlock Classes="overline" Text="FIELD" />
+                            <TextBlock Grid.Column="1" Classes="overline" Text="GAME VALUE" />
+                            <TextBlock Grid.Column="2" Classes="overline" Text="NEW VALUE" />
+                          </Grid>
+                          <ScrollViewer Height="480" Background="{StaticResource StudioSurfaceAltBrush}">
+                            <ItemsControl ItemsSource="{Binding PropertyEditRows}" Margin="6">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NdfEditRow">
+                                  <Border Padding="8,6" Margin="0,0,0,3" CornerRadius="6" Background="{StaticResource StudioSurfaceBrush}">
+                                    <Grid ColumnDefinitions="1.6*,1.1*,1.4*,176">
+                                      <StackPanel VerticalAlignment="Center" Margin="0,0,10,0" Spacing="1">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                          <TextBlock Text="●" FontSize="10" VerticalAlignment="Center" Foreground="{StaticResource StudioAccentBrush}" IsVisible="{Binding IsChanged}" />
+                                          <TextBlock Text="{Binding ShortName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Classes="hint" FontSize="11" Text="{Binding Location}" IsVisible="{Binding HasLocation}"
+                                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Path}" />
+                                      </StackPanel>
+                                      <TextBlock Grid.Column="1" Text="{Binding CurrentValue}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                 ToolTip.Tip="{Binding CurrentValue}" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,10,0" />
+                                      <Panel Grid.Column="2" Margin="0,0,10,0">
+                                        <NumericUpDown IsVisible="{Binding IsNumber}" Value="{Binding NumberValue}" Increment="{Binding NumberIncrement}"
+                                                       FormatString="0.####" HorizontalAlignment="Stretch" />
+                                        <ComboBox IsVisible="{Binding IsChoice}" ItemsSource="{Binding Choices}" SelectedItem="{Binding ChoiceValue}"
+                                                  MaxDropDownHeight="360" HorizontalAlignment="Stretch" />
+                                        <TextBox IsVisible="{Binding IsText}" Text="{Binding TextValue}" />
+                                      </Panel>
+                                      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Classes="small" Content="Change"
+                                                Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyEditRowCommand}" CommandParameter="{Binding}" />
+                                        <Button Classes="small" Content="Reset" IsVisible="{Binding IsChanged}" ToolTip.Tip="Go back to the game's value"
+                                                Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ResetEditRowCommand}" CommandParameter="{Binding}" />
+                                      </StackPanel>
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </ScrollViewer>
+                        </StackPanel>
+                      </StackPanel>
+                    </Grid>
+                  </Panel>
+                </Border>
+
+                <Border Classes="card">
+                  <StackPanel Spacing="12">
+                    <TextBlock Classes="h3" Text="Your changes" />
+                    <TextBlock Classes="hint" Text="{Binding OpenFileChangesSummary}" />
+                    <ScrollViewer MaxHeight="420">
+                      <StackPanel Spacing="8">
+                        <ItemsControl ItemsSource="{Binding OverridesForOpenFile}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:NdfOverride">
+                              <Border Classes="row" Margin="0,0,10,10" Padding="12,10">
+                                <StackPanel Spacing="6">
+                                  <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding Enabled}" Margin="0,0,8,0" ToolTip.Tip="Include this change in the build" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ObjectName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" ToolTip.Tip="{Binding ObjectName}" />
+                                  </Grid>
+                                  <TextBlock FontSize="12" TextWrapping="Wrap">
+                                    <Run Text="{Binding PropertyPath}" Foreground="{StaticResource StudioTextMutedBrush}" />
+                                    <Run Text=" = " Foreground="{StaticResource StudioTextMutedBrush}" />
+                                    <Run Text="{Binding NewValue}" Foreground="{StaticResource StudioAccentBrush}" FontWeight="SemiBold" />
+                                  </TextBlock>
+                                  <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button Classes="small" Content="Show"
+                                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).GoToOverrideCommand}" CommandParameter="{Binding}" />
+                                    <Button Classes="small subtle" Content="Remove"
+                                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveNdfOverrideCommand}" CommandParameter="{Binding}" />
+                                  </StackPanel>
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding AdditivesForOpenFile}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:AdditiveOperation">
+                              <Border Classes="row" Margin="0,0,10,10" Padding="12,10">
+                                <StackPanel Spacing="6">
+                                  <Grid ColumnDefinitions="Auto,*">
+                                    <CheckBox IsChecked="{Binding Enabled}" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding TargetOrTemplateObject}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                  </Grid>
+                                  <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource StudioTextMutedBrush}">
+                                    <Run Text="{Binding Kind, Converter={x:Static svc:DisplayName.Instance}}" Foreground="{StaticResource StudioAccentBrush}" />
+                                    <Run Text="{Binding NewObjectName}" />
+                                    <Run Text="{Binding PropertyName}" />
+                                    <Run Text="{Binding ValueOrElement}" />
+                                  </TextBlock>
+                                  <Button Classes="small subtle" Content="Remove" HorizontalAlignment="Left"
+                                          Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveAdditiveOperationCommand}" CommandParameter="{Binding}" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </StackPanel>
+                </Border>
+
               <Border Classes="card">
                 <StackPanel Spacing="12">
-                  <TextBlock Text="Direct NDF Overrides" FontSize="16" FontWeight="SemiBold" />
+                  <TextBlock Classes="h3" Text="More tools" />
 
-                  <Grid ColumnDefinitions="1.2*,10,1*,10,1*,10,Auto">
-                    <TextBox Grid.Column="0" Text="{Binding NewOverrideObject}" Watermark="Object Name" />
-                    <TextBox Grid.Column="2" Text="{Binding NewOverrideProperty}" Watermark="Property Name" />
-                    <TextBox Grid.Column="4" Text="{Binding NewOverrideValue}" Watermark="New Value" />
-                    <Button Grid.Column="6" Classes="primary" Content="+ Add Override" Command="{Binding AddCustomNdfOverrideCommand}" />
-                  </Grid>
-
-                  <ItemsControl ItemsSource="{Binding NdfOverrides}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="models:NdfOverride">
-                        <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                BorderBrush="{StaticResource StudioBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12,10"
-                                Margin="0,0,0,8">
-                          <Grid ColumnDefinitions="Auto,*,Auto">
-                            <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,10,0" />
-                            <StackPanel Grid.Column="1" Spacing="2">
-                              <TextBlock Text="{Binding ObjectName}" FontWeight="SemiBold" />
-                              <TextBlock Foreground="{StaticResource StudioTextMutedBrush}" FontSize="12">
-                                <Run Text="{Binding RelativeNdfPath}" />
-                                <Run Text=" → " />
-                                <Run Text="{Binding PropertyPath}" />
-                                <Run Text=" = " />
-                                <Run Text="{Binding NewValue}" />
-                              </TextBlock>
-                            </StackPanel>
-                            <Button Grid.Column="2"
-                                    Content="Remove"
-                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveNdfOverrideCommand}"
-                                    CommandParameter="{Binding}" />
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
-              </Border>
-
-              <!-- Create Complete Entity (Multi-File) + Cross-File Integrity Check -->
-              <Grid ColumnDefinitions="1.4*,16,1*">
-                <Border Grid.Column="0" Classes="card">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Create Complete Entity (Multi-File Clones &amp; Linked GUIDs)" FontSize="15" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="1*,8,1.3*,8,1.2*">
-                      <ComboBox Grid.Column="0" ItemsSource="{Binding EntityArchetypes}" SelectedItem="{Binding SelectedEntityArchetype}" HorizontalAlignment="Stretch" />
-                      <TextBox Grid.Column="2" Text="{Binding NewUnitTemplateName}" Watermark="Template Object (e.g. Descriptor_Unit_M1A1_Abrams_US)" />
-                      <TextBox Grid.Column="4" Text="{Binding NewUnitName}" Watermark="New Entity Name" />
-                    </Grid>
-                    <Grid ColumnDefinitions="0.8*,8,0.8*,8,0.8*,8,1.2*,8,0.9*">
-                      <TextBox Grid.Column="0" Text="{Binding NewUnitCostText}" Watermark="Cost" />
-                      <TextBox Grid.Column="2" Text="{Binding NewUnitHealthText}" Watermark="HP" />
-                      <TextBox Grid.Column="4" Text="{Binding NewUnitSpeedText}" Watermark="Kmph" />
-                      <TextBox Grid.Column="6" Text="{Binding NewUnitWeaponName}" Watermark="Weapon Name" />
-                      <TextBox Grid.Column="8" Text="{Binding NewUnitWeaponRangeText}" Watermark="Range (m)" />
-                    </Grid>
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                        <ComboBox ItemsSource="{Binding CoalitionOptions}" SelectedItem="{Binding NewUnitCoalition}" />
-                        <TextBlock Text="Uses template visuals and sounds" VerticalAlignment="Center" />
+                  <Expander HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <StackPanel Spacing="2" Margin="0,4">
+                        <TextBlock Text="Copy a unit as a new unit" FontWeight="SemiBold" />
+                        <TextBlock Classes="hint" Text="Makes a new unit from an existing one, across every file it needs, with new IDs." />
                       </StackPanel>
-                      <Button Grid.Column="1" Classes="primary" Content="+ Generate Entity Bundle" Command="{Binding CreateCompleteUnitCommand}" />
-                    </Grid>
-                  </StackPanel>
-                </Border>
+                    </Expander.Header>
+                    <Grid ColumnDefinitions="*,16,*,16,*" RowDefinitions="Auto,Auto,16,Auto,Auto,16,Auto,Auto" Margin="0,8">
+                      <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="What to create" />
+                      <ComboBox Grid.Row="1" Grid.Column="0" ItemsSource="{Binding EntityArchetypes}" SelectedItem="{Binding SelectedEntityArchetype}" HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="ndf:EntityArchetype">
+                            <TextBlock Text="{Binding Converter={x:Static svc:DisplayName.Instance}}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Text="Copy from" />
+                      <ComboBox Grid.Row="1" Grid.Column="2" ItemsSource="{Binding UnitTemplateOptions}" SelectedItem="{Binding NewUnitTemplateName}"
+                                MaxDropDownHeight="420" HorizontalAlignment="Stretch" PlaceholderText="Choose a unit…" />
+                      <TextBlock Grid.Row="0" Grid.Column="4" Classes="label" Text="New unit name" />
+                      <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewUnitName}" Watermark="e.g. M1A2_Custom_US" />
 
-                <Border Grid.Column="2" Classes="card">
-                  <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Text="Cross-File Integrity" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                      <Button Grid.Column="1" Content="Run Check" Command="{Binding RunIntegrityCheckCommand}" />
-                    </Grid>
-                    <ItemsControl ItemsSource="{Binding IntegrityIssues}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="ndf:IntegrityIssue">
-                          <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4">
-                            <Run Text="[" />
-                            <Run Text="{Binding Severity}" Foreground="{StaticResource StudioAccentBrush}" FontWeight="Bold" />
-                            <Run Text="] " />
-                            <Run Text="{Binding Message}" />
-                          </TextBlock>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </Grid>
+                      <TextBlock Grid.Row="3" Grid.Column="0" Classes="label" Text="Cost (command points)" />
+                      <TextBox Grid.Row="4" Grid.Column="0" Text="{Binding NewUnitCostText}" />
+                      <TextBlock Grid.Row="3" Grid.Column="2" Classes="label" Text="Health" />
+                      <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding NewUnitHealthText}" />
+                      <TextBlock Grid.Row="3" Grid.Column="4" Classes="label" Text="Speed (km/h)" />
+                      <TextBox Grid.Row="4" Grid.Column="4" Text="{Binding NewUnitSpeedText}" />
 
-              <!-- Manual Lists & Additive Operations -->
-              <Grid ColumnDefinitions="1*,16,1.3*">
-                <Border Grid.Column="0" Classes="card">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Manual Unit / Object Lists" FontSize="15" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="*,8,Auto">
-                      <TextBox Grid.Column="0" Text="{Binding NewManualListName}" Watermark="List Name (e.g. My Heavy Tanks)" />
-                      <Button Grid.Column="2" Classes="primary" Content="+ New List" Command="{Binding CreateManualListCommand}" />
+                      <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Main weapon name" />
+                      <TextBox Grid.Row="7" Grid.Column="0" Text="{Binding NewUnitWeaponName}" />
+                      <TextBlock Grid.Row="6" Grid.Column="2" Classes="label" Text="Weapon range (m)" />
+                      <TextBox Grid.Row="7" Grid.Column="2" Text="{Binding NewUnitWeaponRangeText}" />
+                      <TextBlock Grid.Row="6" Grid.Column="4" Classes="label" Text="Side" />
+                      <Grid Grid.Row="7" Grid.Column="4" ColumnDefinitions="*,10,Auto">
+                        <ComboBox ItemsSource="{Binding CoalitionOptions}" SelectedItem="{Binding NewUnitCoalition}" HorizontalAlignment="Stretch">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                              <TextBlock Text="{Binding Converter={x:Static svc:DisplayName.Instance}}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="2" Classes="primary" Content="Create unit" Command="{Binding CreateCompleteUnitCommand}" />
+                      </Grid>
                     </Grid>
-                    <ListBox ItemsSource="{Binding ManualLists}"
-                             SelectedItem="{Binding SelectedManualList}"
-                             MaxHeight="140"
-                             Background="{StaticResource StudioSurfaceAltBrush}"
-                             CornerRadius="8">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:ManualObjectList">
-                          <Grid ColumnDefinitions="*,Auto,Auto" Margin="4,2">
-                            <StackPanel>
-                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
-                              <TextBlock FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}">
-                                <Run Text="{Binding ObjectNames.Count}" />
-                                <Run Text=" object(s)" />
-                              </TextBlock>
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="Use in Rule" FontSize="11" Margin="6,0"
-                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).UseManualListInSimpleRuleCommand}"
-                                    CommandParameter="{Binding}" />
-                            <Button Grid.Column="2" Content="Remove" FontSize="11"
-                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveManualListCommand}"
-                                    CommandParameter="{Binding}" />
-                          </Grid>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </StackPanel>
-                </Border>
+                  </Expander>
 
-                <Border Grid.Column="2" Classes="card">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Additive Operations (Clone / Add Property / Append List)" FontSize="15" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="1.1*,8,1*,8,1*,8,1*,8,Auto">
-                      <ComboBox Grid.Column="0" ItemsSource="{Binding AdditiveKinds}" SelectedItem="{Binding NewAdditiveKind}" HorizontalAlignment="Stretch" />
-                      <TextBox Grid.Column="2" Text="{Binding NewAdditiveTarget}" Watermark="Target / Template Obj" />
-                      <TextBox Grid.Column="4" Text="{Binding NewAdditiveNewNameOrProp}" Watermark="New Name / Property" />
-                      <TextBox Grid.Column="6" Text="{Binding NewAdditiveValue}" Watermark="Value / List Item" />
-                      <Button Grid.Column="8" Classes="primary" Content="+ Add Op" Command="{Binding AddAdditiveOperationCommand}" />
-                    </Grid>
-                    <ScrollViewer MaxHeight="140">
-                      <ItemsControl ItemsSource="{Binding AdditiveOperations}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="models:AdditiveOperation">
-                            <Border Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
-                              <Grid ColumnDefinitions="Auto,*,Auto">
-                                <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,8,0" />
-                                <TextBlock Grid.Column="1" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                  <Run Text="{Binding Kind}" Foreground="{StaticResource StudioAccentBrush}" FontWeight="SemiBold" />
-                                  <Run Text=" • " />
-                                  <Run Text="{Binding TargetOrTemplateObject}" />
-                                  <Run Text=" → " />
-                                  <Run Text="{Binding NewObjectName}" />
-                                  <Run Text="{Binding PropertyName}" />
-                                  <Run Text=" " />
-                                  <Run Text="{Binding ValueOrElement}" />
+                  <Expander HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <StackPanel Spacing="2" Margin="0,4">
+                        <TextBlock Text="Add to a list, add a field, or copy an object" FontWeight="SemiBold" />
+                        <TextBlock Classes="hint" Text="For changes that add something rather than change a value." />
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,8">
+                      <Grid ColumnDefinitions="*,16,*,16,*,16,*,16,Auto" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Column="0" Classes="label" Text="What to do" />
+                        <ComboBox Grid.Row="1" Grid.Column="0" ItemsSource="{Binding AdditiveKindOptions}" SelectedItem="{Binding SelectedAdditiveKindOption}" HorizontalAlignment="Stretch" />
+                        <TextBlock Grid.Column="2" Classes="label" Text="Object (in the open file)" />
+                        <ComboBox Grid.Row="1" Grid.Column="2" ItemsSource="{Binding OpenFileObjectNames}" SelectedItem="{Binding NewAdditiveTarget}"
+                                  MaxDropDownHeight="420" HorizontalAlignment="Stretch" PlaceholderText="Choose an object…" />
+                        <TextBlock Grid.Column="4" Classes="label" Text="{Binding AdditiveNameLabel}" />
+                        <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewAdditiveNewNameOrProp}" />
+                        <TextBlock Grid.Column="6" Classes="label" Text="{Binding AdditiveValueLabel}" />
+                        <TextBox Grid.Row="1" Grid.Column="6" Text="{Binding NewAdditiveValue}" />
+                        <Button Grid.Row="1" Grid.Column="8" Classes="primary" Content="Add" Command="{Binding AddAdditiveOperationCommand}" />
+                      </Grid>
+                      <TextBlock Classes="hint" Text="{Binding AdditiveHelp}" />
+                    </StackPanel>
+                  </Expander>
+
+                  <Expander HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <StackPanel Spacing="2" Margin="0,4">
+                        <TextBlock Text="Hand-picked unit lists" FontWeight="SemiBold" />
+                        <TextBlock Classes="hint" Text="Studio-only groups for rules (Apply To: Manual list). Use Tags instead if the game should see the group too." />
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,8">
+                      <Grid ColumnDefinitions="*,10,Auto,10,Auto">
+                        <TextBox Text="{Binding NewManualListName}" Watermark="List name (e.g. My Heavy Tanks)" />
+                        <Button Grid.Column="2" Content="New list" Command="{Binding CreateManualListCommand}" />
+                        <Button Grid.Column="4" Classes="primary" Content="Add the selected object" Command="{Binding AddSelectedObjectToManualListCommand}" />
+                      </Grid>
+                      <ListBox ItemsSource="{Binding ManualLists}" SelectedItem="{Binding SelectedManualList}" MaxHeight="180"
+                               Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="8">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate x:DataType="models:ManualObjectList">
+                            <Grid ColumnDefinitions="*,Auto,6,Auto">
+                              <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                <TextBlock Classes="hint" FontSize="11">
+                                  <Run Text="{Binding ObjectNames.Count}" />
+                                  <Run Text="object(s)" />
                                 </TextBlock>
-                                <Button Grid.Column="2" Content="Remove" FontSize="11"
-                                        Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveAdditiveOperationCommand}"
-                                        CommandParameter="{Binding}" />
-                              </Grid>
-                            </Border>
+                              </StackPanel>
+                              <Button Grid.Column="1" Classes="small" Content="Use in a rule"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).UseManualListInSimpleRuleCommand}" CommandParameter="{Binding}" />
+                              <Button Grid.Column="3" Classes="small subtle" Content="Remove"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveManualListCommand}" CommandParameter="{Binding}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                    </StackPanel>
+                  </Expander>
+
+                  <Expander HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <StackPanel Spacing="2" Margin="0,4">
+                        <TextBlock Text="Check references across files" FontWeight="SemiBold" />
+                        <TextBlock Classes="hint" Text="Finds changes that point at objects that don't exist, before you build." />
+                      </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,8">
+                      <Button Content="Run check" HorizontalAlignment="Left" Command="{Binding RunIntegrityCheckCommand}" />
+                      <ItemsControl ItemsSource="{Binding IntegrityIssues}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="ndf:IntegrityIssue">
+                            <TextBlock TextWrapping="Wrap" Margin="0,0,0,4">
+                              <Run Text="{Binding Severity}" Foreground="{StaticResource StudioAccentBrush}" FontWeight="Bold" />
+                              <Run Text="  " />
+                              <Run Text="{Binding Message}" />
+                            </TextBlock>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
-                    </ScrollViewer>
-                  </StackPanel>
-                </Border>
-              </Grid>
+                    </StackPanel>
+                  </Expander>
+
+                  <Expander HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <StackPanel Spacing="2" Margin="0,4">
+                        <TextBlock Text="Type a change by hand" FontWeight="SemiBold" />
+                        <TextBlock Classes="hint" Text="For experts: set any field of any object in the open file by its path and exact NDF value." />
+                      </StackPanel>
+                    </Expander.Header>
+                    <Grid ColumnDefinitions="*,16,*,16,*,16,Auto" RowDefinitions="Auto,Auto" Margin="0,8">
+                      <TextBlock Grid.Column="0" Classes="label" Text="Object" />
+                      <ComboBox Grid.Row="1" Grid.Column="0" ItemsSource="{Binding OpenFileObjectNames}" SelectedItem="{Binding NewOverrideObject}"
+                                MaxDropDownHeight="420" HorizontalAlignment="Stretch" PlaceholderText="Choose an object…" />
+                      <TextBlock Grid.Column="2" Classes="label" Text="Field path, e.g. ModulesDescriptors[3].MaxSpeedInKmph" />
+                      <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NewOverrideProperty}" />
+                      <TextBlock Grid.Column="4" Classes="label" Text="New NDF value" />
+                      <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding NewOverrideValue}" />
+                      <Button Grid.Row="1" Grid.Column="6" Classes="primary" Content="Add change" Command="{Binding AddCustomNdfOverrideCommand}" />
+                    </Grid>
+                  </Expander>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </StackPanel>
 
-          <!-- LAYER 3: MAPS & SCENARIOS -->
-          <StackPanel Spacing="18" IsVisible="{Binding IsScenariosActive}">
-            <Grid ColumnDefinitions="*,16,Auto">
-              <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="3. Maps &amp; Scenarios" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Scan installed WARNO skirmish maps, convert Conquest ↔ Destruction, tune lobby name, player slots, and zone scaling."
-                           Foreground="{StaticResource StudioTextMutedBrush}"
-                           TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="2" Classes="primary" Content="Scan WARNO Maps" Command="{Binding ScanInstalledScenariosCommand}" VerticalAlignment="Center" />
-            </Grid>
+          <!-- ======== 3. MAPS & SCENARIOS ======== -->
+          <StackPanel Spacing="20" IsVisible="{Binding IsScenariosActive}">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="h1" Text="Maps &amp; scenarios" />
+              <TextBlock Classes="lead" MaxWidth="760"
+                         Text="Turn an installed skirmish map into a new scenario: switch Conquest and Destruction, rename it in the lobby, change player slots and how many points zones give." />
+            </StackPanel>
 
-            <!-- Scenario Composer -->
             <Border Classes="card">
-              <StackPanel Spacing="12">
-                <TextBlock Text="{Binding ScenarioScanStatus}" FontSize="12" Foreground="{StaticResource StudioAccentBrush}" />
-                <Grid ColumnDefinitions="1.5*,12,1.3*,12,0.8*" RowDefinitions="Auto,Auto">
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Installed WARNO Scenario" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <ComboBox Grid.Row="1" Grid.Column="0"
-                            ItemsSource="{Binding DiscoveredScenarios}"
-                            SelectedItem="{Binding SelectedDiscoveredScenario}"
-                            HorizontalAlignment="Stretch">
+              <StackPanel Spacing="18">
+                <Grid ColumnDefinitions="*,16,Auto">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="New scenario" />
+                    <TextBlock Classes="hint" Text="{Binding ScenarioScanStatus}" />
+                  </StackPanel>
+                  <Button Grid.Column="2" Content="Scan installed maps" VerticalAlignment="Center" Command="{Binding ScanInstalledScenariosCommand}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="*,16,*,16,*" RowDefinitions="Auto,Auto,18,Auto,Auto,18,Auto,Auto">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Classes="label" Text="Start from map" />
+                  <ComboBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" ItemsSource="{Binding DiscoveredScenarios}" SelectedItem="{Binding SelectedDiscoveredScenario}"
+                            PlaceholderText="Scan installed maps first" MaxDropDownHeight="420" HorizontalAlignment="Stretch">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="warno:DiscoveredScenario">
                         <TextBlock>
                           <Run Text="{Binding Name}" />
-                          <Run Text=" (" />
-                          <Run Text="{Binding Mode}" />
-                          <Run Text=")" />
+                          <Run Text="·" Foreground="{StaticResource StudioTextMutedBrush}" />
+                          <Run Text="{Binding Mode}" Foreground="{StaticResource StudioTextMutedBrush}" />
                         </TextBlock>
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
+                  <TextBlock Grid.Row="0" Grid.Column="4" Classes="label" Text="Game mode" />
+                  <ComboBox Grid.Row="1" Grid.Column="4" ItemsSource="{Binding SkirmishModes}" SelectedItem="{Binding NewScenarioMode}" HorizontalAlignment="Stretch" />
 
-                  <TextBlock Grid.Row="0" Grid.Column="2" Text="New Lobby Display Name" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NewScenarioLobbyName}" Watermark="e.g. DEATH ROW DESTRUCTION" />
+                  <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Classes="label" Text="Name in the lobby" />
+                  <TextBox Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3" Text="{Binding NewScenarioLobbyName}" Watermark="e.g. DEATH ROW DESTRUCTION" />
+                  <TextBlock Grid.Row="3" Grid.Column="4" Classes="label" Text="Players (2–20)" />
+                  <TextBox Grid.Row="4" Grid.Column="4" Text="{Binding NewScenarioPlayersText}" />
 
-                  <TextBlock Grid.Row="0" Grid.Column="4" Text="Target Mode" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <ComboBox Grid.Row="1" Grid.Column="4"
-                            ItemsSource="{Binding SkirmishModes}"
-                            SelectedItem="{Binding NewScenarioMode}"
-                            HorizontalAlignment="Stretch" />
+                  <TextBlock Grid.Row="6" Grid.Column="0" Classes="label" Text="Map size" />
+                  <ComboBox Grid.Row="7" Grid.Column="0" ItemsSource="{Binding ScenarioMapSizes}" SelectedItem="{Binding NewScenarioMapSize}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding Converter={x:Static svc:DisplayName.Instance}}" /></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Grid.Row="6" Grid.Column="2" Classes="label" Text="Density" />
+                  <ComboBox Grid.Row="7" Grid.Column="2" ItemsSource="{Binding ScenarioDensities}" SelectedItem="{Binding NewScenarioDensity}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding Converter={x:Static svc:DisplayName.Instance}}" /></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Grid.Row="6" Grid.Column="4" Classes="label" Text="Environment" />
+                  <ComboBox Grid.Row="7" Grid.Column="4" ItemsSource="{Binding ScenarioEnvironmentOptions}" SelectedItem="{Binding NewScenarioEnvironment}" HorizontalAlignment="Stretch" />
                 </Grid>
 
-                <Grid ColumnDefinitions="0.8*,10,0.8*,10,0.8*,10,0.8*,10,1.2*,10,Auto,10,Auto" RowDefinitions="Auto,Auto">
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="Players (2–20)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding NewScenarioPlayersText}" />
-
-                  <TextBlock Grid.Row="0" Grid.Column="2" Text="Zone Scale (%)" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NewScenarioZoneScaleText}" />
-
-                  <TextBlock Grid.Row="0" Grid.Column="4" Text="Map Size" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <ComboBox Grid.Row="1" Grid.Column="4" ItemsSource="{Binding ScenarioMapSizes}" SelectedItem="{Binding NewScenarioMapSize}" HorizontalAlignment="Stretch" />
-
-                  <TextBlock Grid.Row="0" Grid.Column="6" Text="Density" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <ComboBox Grid.Row="1" Grid.Column="6" ItemsSource="{Binding ScenarioDensities}" SelectedItem="{Binding NewScenarioDensity}" HorizontalAlignment="Stretch" />
-
-                  <TextBlock Grid.Row="0" Grid.Column="8" Text="Environment" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" Margin="0,0,0,4" />
-                  <ComboBox Grid.Row="1" Grid.Column="8" ItemsSource="{Binding ScenarioEnvironmentOptions}" SelectedItem="{Binding NewScenarioEnvironment}" HorizontalAlignment="Stretch" />
-
-                  <CheckBox Grid.Row="1" Grid.Column="10" Content="Rivers" IsChecked="{Binding NewScenarioHasRivers}" VerticalAlignment="Center" />
-
-                  <Button Grid.Row="1" Grid.Column="12" Classes="primary" Content="+ Add Scenario" Command="{Binding AddScenarioEntryCommand}" />
+                <Grid ColumnDefinitions="Auto,24,180,*,Auto">
+                  <CheckBox Content="Rivers" IsChecked="{Binding NewScenarioHasRivers}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Classes="hint" Text="Zone points %" VerticalAlignment="Center" />
+                    <TextBox Text="{Binding NewScenarioZoneScaleText}" Width="80" />
+                  </StackPanel>
+                  <Button Grid.Column="4" Classes="primary" Content="Add scenario" Command="{Binding AddScenarioEntryCommand}" />
                 </Grid>
 
-                <!-- Per-Zone Command Points (loaded from *_Details.dat) -->
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Per-Zone Command Points (from *_Details.dat)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource StudioTextMutedBrush}" />
-                  <ScrollViewer MaxHeight="140">
+                <Expander HorizontalAlignment="Stretch" IsVisible="{Binding HasScenarioZones}">
+                  <Expander.Header>
+                    <StackPanel Spacing="2" Margin="0,4">
+                      <TextBlock Text="Points per zone" FontWeight="SemiBold" />
+                      <TextBlock Classes="hint" Text="Command points each zone of the chosen map gives, read from its _Details.dat." />
+                    </StackPanel>
+                  </Expander.Header>
+                  <ScrollViewer MaxHeight="220" Margin="0,8">
                     <ItemsControl ItemsSource="{Binding DiscoveredScenarioZones}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:ScenarioZoneOverride">
-                          <Grid ColumnDefinitions="*,100" Margin="0,0,0,4">
-                            <TextBlock Grid.Column="0" Text="{Binding ZoneName}" VerticalAlignment="Center" FontSize="12" />
-                            <TextBox Grid.Column="1" Text="{Binding Points}" FontSize="12" />
+                          <Grid ColumnDefinitions="*,120" Margin="0,0,0,6">
+                            <TextBlock Text="{Binding ZoneName}" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Text="{Binding Points}" />
                           </Grid>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
-                </StackPanel>
+                </Expander>
               </StackPanel>
             </Border>
 
-            <!-- Active Scenarios in Mod -->
             <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="Scenario sources (separate packaging required)" FontSize="15" FontWeight="SemiBold" />
+              <StackPanel Spacing="14">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="h3" Text="Scenarios in this project" />
+                  <TextBlock Classes="hint" Text="Scenarios are packaged separately from the mod's data." />
+                </StackPanel>
+                <Border Classes="empty" IsVisible="{Binding HasNoScenarios}">
+                  <TextBlock Classes="hint" Text="No scenarios yet. Scan your maps, pick one and press Add scenario." />
+                </Border>
                 <ItemsControl ItemsSource="{Binding Scenarios}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:ScenarioEntry">
-                      <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                              BorderBrush="{StaticResource StudioBorderBrush}"
-                              BorderThickness="1"
-                              CornerRadius="8"
-                              Padding="12,10"
-                              Margin="0,0,0,8">
+                      <Border Classes="row" Margin="0,0,0,8">
                         <Grid ColumnDefinitions="Auto,*,Auto">
-                          <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,10,0" />
-                          <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Text="{Binding LobbyDisplayName}" FontWeight="SemiBold" />
-                            <TextBlock Foreground="{StaticResource StudioTextMutedBrush}" FontSize="12">
+                          <CheckBox IsChecked="{Binding Enabled}" Margin="0,0,12,0" />
+                          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding LobbyDisplayName}" FontWeight="SemiBold" FontSize="14" />
+                            <TextBlock Classes="hint">
                               <Run Text="{Binding SourceScenarioName}" />
-                              <Run Text=" → " />
+                              <Run Text="→" />
                               <Run Text="{Binding TargetMode}" />
-                              <Run Text=" • " />
+                              <Run Text="·" />
                               <Run Text="{Binding PlayerSlots}" />
-                              <Run Text=" players • Zones " />
+                              <Run Text="players · zone points" />
                               <Run Text="{Binding ZonePointScalePercent}" />
                               <Run Text="%" />
                             </TextBlock>
                           </StackPanel>
-                          <Button Grid.Column="2"
-                                  Content="Remove"
-                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveScenarioEntryCommand}"
-                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="2" Classes="small subtle" Content="Remove" VerticalAlignment="Center"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveScenarioEntryCommand}" CommandParameter="{Binding}" />
                         </Grid>
                       </Border>
                     </DataTemplate>
@@ -809,116 +909,87 @@
             </Border>
           </StackPanel>
 
-          <!-- LAYER 4: RUNTIME MOD LOADER (FULL WARNOMODLOADER FRAMEWORK) -->
-          <StackPanel Spacing="18" IsVisible="{Binding IsAiLogicActive}">
-            <Grid ColumnDefinitions="*,12,Auto">
-              <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="4. Runtime Mod Loader (Single Player)" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Build any WarnoModLoader runtime rule in plain English — When / If / Do nodes, game rules, combat effects, variables, and all 84 game hooks."
-                           Foreground="{StaticResource StudioTextMutedBrush}"
-                           TextWrapping="Wrap" />
+          <!-- ======== 4. RUNTIME LOADER ======== -->
+          <StackPanel Spacing="20" IsVisible="{Binding IsAiLogicActive}">
+            <Grid ColumnDefinitions="*,24,Auto">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="h1" Text="Runtime loader" />
+                <TextBlock Classes="lead" MaxWidth="760"
+                           Text="Rules that run while you play single-player: When something happens, If a condition holds, Do an action. They use WarnoModLoader, which Studio installs for you." />
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border Classes="pill">
-                  <TextBlock Text="{Binding LoaderStatusText}" FontSize="11" Foreground="{StaticResource StudioAccentBrush}" />
-                </Border>
-                <Button Content="Remove Loader" Command="{Binding RemoveLoaderFromWarnoCommand}" />
+                <Border Classes="pill accent"><TextBlock Text="{Binding LoaderStatusText}" /></Border>
+                <Button Classes="subtle" Content="Remove loader" Command="{Binding RemoveLoaderFromWarnoCommand}" />
               </StackPanel>
             </Grid>
 
-            <!-- Enable Toggle + Ready-Made Templates -->
             <Border Classes="card">
-              <StackPanel Spacing="10">
+              <StackPanel Spacing="18">
                 <Grid ColumnDefinitions="*,Auto">
-                  <CheckBox Content="Enable Runtime Mod Loader graphs in this project" IsChecked="{Binding AiLogicEnabled}" VerticalAlignment="Center" />
-                  <Button Grid.Column="1" Classes="primary" Content="+ Blank Graph" Command="{Binding AddBlankRuntimeGraphCommand}" />
+                  <StackPanel Spacing="4">
+                    <CheckBox Content="Use runtime rules in this mod" IsChecked="{Binding AiLogicEnabled}" FontWeight="SemiBold" />
+                    <TextBlock Classes="hint" Text="Single-player only. Off means the rules below are kept but not installed." Margin="28,0,0,0" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="New empty rule" VerticalAlignment="Top" Command="{Binding AddBlankRuntimeGraphCommand}" />
                 </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="Starter templates:" FontSize="12" Foreground="{StaticResource StudioTextMutedBrush}" VerticalAlignment="Center" />
-                  <ItemsControl ItemsSource="{Binding RuntimeTemplates}">
-                    <ItemsControl.ItemsPanel>
-                      <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                      </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="models:LogicGraph">
-                        <Button Content="{Binding Name}"
-                                FontSize="11"
-                                Padding="8,4"
-                                Margin="0,0,6,4"
-                                Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddStarterTemplateCommand}"
-                                CommandParameter="{Binding}" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                <StackPanel Spacing="12">
+                  <TextBlock Classes="step" Text="Quick rule" />
+                  <Grid ColumnDefinitions="Auto,12,*,20,Auto,12,*,10,90,20,Auto,12,*" RowDefinitions="Auto,14,Auto">
+                    <TextBlock Classes="label" Text="When" VerticalAlignment="Center" Margin="0" />
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding EasyWhenNodes}" SelectedItem="{Binding EasyWhenSelected}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate x:DataType="services:RuntimeNodeDefinition"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Grid.Column="4" Classes="label" Text="if" VerticalAlignment="Center" Margin="0" />
+                    <ComboBox Grid.Column="6" ItemsSource="{Binding EasyIfNodes}" SelectedItem="{Binding EasyIfSelected}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate x:DataType="services:RuntimeNodeDefinition"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBox Grid.Column="8" Text="{Binding EasyIfValueText}" Watermark="value" />
+                    <TextBlock Grid.Column="10" Classes="label" Text="then" VerticalAlignment="Center" Margin="0" />
+                    <ComboBox Grid.Column="12" ItemsSource="{Binding EasyDoNodes}" SelectedItem="{Binding EasyDoSelected}" HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate><DataTemplate x:DataType="services:RuntimeNodeDefinition"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Grid Grid.Row="2" Grid.ColumnSpan="13" ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Classes="hint" Text="Or start from:" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <ItemsControl Grid.Column="1" ItemsSource="{Binding RuntimeTemplates}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="models:LogicGraph">
+                            <Button Classes="chip" Content="{Binding Name}" Margin="0,0,8,4"
+                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddStarterTemplateCommand}" CommandParameter="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <Button Grid.Column="2" Classes="primary" Content="Add rule" Command="{Binding BuildEasyRuntimeRuleCommand}" />
+                    </Grid>
+                  </Grid>
                 </StackPanel>
-
-                <!-- Easy Builder Wizard (No wiring required) -->
-                <Separator Background="{StaticResource StudioBorderBrush}" Margin="0,4" />
-                <Grid ColumnDefinitions="Auto,8,1.1*,8,1.1*,8,70,8,1.1*,8,Auto">
-                  <TextBlock Grid.Column="0" Text="Easy Builder:" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" />
-                  <ComboBox Grid.Column="2" ItemsSource="{Binding EasyWhenNodes}" SelectedItem="{Binding EasyWhenSelected}" HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
-                        <TextBlock Text="{Binding Title}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <ComboBox Grid.Column="4" ItemsSource="{Binding EasyIfNodes}" SelectedItem="{Binding EasyIfSelected}" HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
-                        <TextBlock Text="{Binding Title}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <TextBox Grid.Column="6" Text="{Binding EasyIfValueText}" Watermark="Val" />
-                  <ComboBox Grid.Column="8" ItemsSource="{Binding EasyDoNodes}" SelectedItem="{Binding EasyDoSelected}" HorizontalAlignment="Stretch">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="services:RuntimeNodeDefinition">
-                        <TextBlock Text="{Binding Title}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                  <Button Grid.Column="10" Classes="primary" Content="+ Build Rule" Command="{Binding BuildEasyRuntimeRuleCommand}" />
-                </Grid>
               </StackPanel>
             </Border>
 
-            <!-- Two-Column Runtime Graph Workbench: Node Catalog (Left) + Active Graph Pipeline (Right) -->
-            <Grid ColumnDefinitions="1*,16,1.25*">
-              <!-- Node Catalog (Plain English OR All 84 Hooks) -->
-              <Border Grid.Column="0" Classes="card">
-                <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="380,20,*">
+              <Border Classes="card" VerticalAlignment="Top">
+                <StackPanel Spacing="12">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="Node Catalog" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <CheckBox Grid.Column="1" Content="Show all 84 hooks" IsChecked="{Binding ShowAllLoaderHooks}" />
+                    <TextBlock Classes="h3" Text="Building blocks" VerticalAlignment="Center" />
+                    <CheckBox Grid.Column="1" Content="All 84 hooks" IsChecked="{Binding ShowAllLoaderHooks}" />
                   </Grid>
-                  <TextBox Text="{Binding NodeCatalogSearch}" Watermark="Search When, If, Do, hooks..." />
-
-                  <ScrollViewer MaxHeight="340">
+                  <TextBox Text="{Binding NodeCatalogSearch}" Watermark="Search When, If, Do and hooks…" />
+                  <ScrollViewer Height="520">
                     <ItemsControl ItemsSource="{Binding FilteredCatalogNodes}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="services:RuntimeNodeDefinition">
-                          <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                                  BorderBrush="{StaticResource StudioBorderBrush}"
-                                  BorderThickness="1"
-                                  CornerRadius="6"
-                                  Padding="10,8"
-                                  Margin="0,0,0,6">
-                            <Grid ColumnDefinitions="*,Auto">
-                              <StackPanel Spacing="2">
-                                <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{StaticResource StudioAccentBrush}" />
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" />
-                                <TextBlock Text="{Binding HelpText}" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" TextWrapping="Wrap" />
+                          <Border Classes="row" Margin="0,0,0,8" Padding="12,10">
+                            <Grid ColumnDefinitions="*,10,Auto">
+                              <StackPanel Spacing="3">
+                                <TextBlock Text="{Binding Category, Converter={x:Static svc:DisplayName.Instance}}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Classes="hint" Text="{Binding HelpText}" />
                               </StackPanel>
-                              <Button Grid.Column="1"
-                                      Content="+ Wire"
-                                      VerticalAlignment="Center"
-                                      Margin="8,0,0,0"
-                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddNodeToSelectedGraphCommand}"
-                                      CommandParameter="{Binding}" />
+                              <Button Grid.Column="2" Classes="small" Content="Add" VerticalAlignment="Center"
+                                      Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddNodeToSelectedGraphCommand}" CommandParameter="{Binding}" />
                             </Grid>
                           </Border>
                         </DataTemplate>
@@ -928,121 +999,92 @@
                 </StackPanel>
               </Border>
 
-              <!-- Active Graphs & Wired Flow -->
               <Border Grid.Column="2" Classes="card">
-                <StackPanel Spacing="12">
-                  <TextBlock Text="Project Runtime Graphs" FontSize="15" FontWeight="SemiBold" />
-
-                  <ListBox ItemsSource="{Binding AiGraphs}"
-                           SelectedItem="{Binding SelectedRuntimeGraph}"
-                           MaxHeight="130"
-                           Background="{StaticResource StudioSurfaceAltBrush}"
-                           CornerRadius="8">
+                <StackPanel Spacing="14">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="h3" Text="Rules in this project" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                      <Button Classes="small subtle" Content="Import .wmlgraph" Command="{Binding ImportSharedGraphsWmlCommand}" />
+                      <Button Classes="small subtle" Content="Export .wmlgraph" Command="{Binding ExportSelectedGraphWmlCommand}" />
+                    </StackPanel>
+                  </Grid>
+                  <Border Classes="empty" IsVisible="{Binding HasNoGraphs}">
+                    <TextBlock Classes="hint" Text="No runtime rules yet. Make one with Quick rule above, or start from a template." />
+                  </Border>
+                  <ListBox ItemsSource="{Binding AiGraphs}" SelectedItem="{Binding SelectedRuntimeGraph}" MaxHeight="160"
+                           IsVisible="{Binding HasGraphs}" Background="{StaticResource StudioSurfaceAltBrush}" CornerRadius="8">
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:LogicGraph">
-                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="4,2">
-                          <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,8,0" />
-                          <StackPanel Grid.Column="1">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
-                            <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{StaticResource StudioTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <CheckBox IsChecked="{Binding Enabled}" Margin="0,0,8,0" />
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            <TextBlock Classes="hint" FontSize="11" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
                           </StackPanel>
-                          <Button Grid.Column="2"
-                                  Content="Delete"
-                                  FontSize="11"
-                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveAiGraphCommand}"
-                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="2" Classes="small subtle" Content="Delete"
+                                  Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RemoveAiGraphCommand}" CommandParameter="{Binding}" />
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
                   </ListBox>
-
-                  <Grid ColumnDefinitions="*,8,Auto">
-                    <TextBlock Grid.Column="0" Text="2D Visual Node Canvas (Drag / Click)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                      <Button Content="Import .wmlgraph" FontSize="11" Padding="8,4" Command="{Binding ImportSharedGraphsWmlCommand}" />
-                      <Button Content="Export .wmlgraph" FontSize="11" Padding="8,4" Command="{Binding ExportSelectedGraphWmlCommand}" />
+                  <TextBlock Classes="hint" Text="Drag blocks to move them. Drag from a block's right-hand dot to another block to connect them; right-click a block to disconnect it." />
+                  <Border BorderBrush="{StaticResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                    <views:NodeCanvasControl Height="300" Graph="{Binding SelectedRuntimeGraph}" SelectedNode="{Binding SelectedCanvasNode}" Revision="{Binding CanvasRevision}" />
+                  </Border>
+                  <Grid ColumnDefinitions="*,12,*,12,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Classes="label" Text="Selected block's setting" />
+                    <TextBox Grid.Row="1" Text="{Binding EditNodeParamKey}" Watermark="setting (e.g. value)" />
+                    <TextBlock Grid.Column="2" Classes="label" Text="Value" />
+                    <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="e.g. 40" />
+                    <StackPanel Grid.Row="1" Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                      <Button Classes="primary" Content="Apply" Command="{Binding ApplySelectedNodeParamCommand}" />
+                      <Button Content="Disconnect" Command="{Binding DisconnectSelectedNodeWiresCommand}" />
+                      <Button Classes="subtle danger" Content="Delete block" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
                     </StackPanel>
                   </Grid>
-
-                  <Border BorderBrush="{StaticResource StudioBorderBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-                    <views:NodeCanvasControl Height="250"
-                                             Graph="{Binding SelectedRuntimeGraph}"
-                                             SelectedNode="{Binding SelectedCanvasNode}"
-                                             Revision="{Binding CanvasRevision}" />
-                  </Border>
-
-                  <!-- Inline Selected Node Parameter Editor -->
-                  <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="1*,8,1.2*">
-                      <TextBox Grid.Column="0" Text="{Binding EditNodeParamKey}" Watermark="Parameter key (e.g. value)" />
-                      <TextBox Grid.Column="2" Text="{Binding EditNodeParamValue}" Watermark="Parameter value (e.g. 40)" />
-                    </Grid>
-                    <WrapPanel Orientation="Horizontal">
-                      <Button Classes="primary" Content="Apply Param" FontSize="12" Padding="10,5" Margin="0,0,6,0" Command="{Binding ApplySelectedNodeParamCommand}" />
-                      <Button Content="Unwire" FontSize="12" Padding="10,5" Margin="0,0,6,0" Command="{Binding DisconnectSelectedNodeWiresCommand}" />
-                      <Button Content="Delete Node" FontSize="12" Padding="10,5" Command="{Binding DeleteSelectedCanvasNodeCommand}" />
-                    </WrapPanel>
-                  </StackPanel>
                 </StackPanel>
               </Border>
             </Grid>
 
-            <!-- In-App WarnoModLoader Game Log Viewer -->
             <Border Classes="card">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="WarnoModLoader Game Log" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  <Button Grid.Column="1" Content="Read Game Log" Command="{Binding ReadGameLogCommand}" />
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="h3" Text="Game log" />
+                    <TextBlock Classes="hint" Text="What the loader wrote during your last single-player match." />
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Read game log" VerticalAlignment="Center" Command="{Binding ReadGameLogCommand}" />
                 </Grid>
-                <TextBox Text="{Binding GameLogText}"
-                         IsReadOnly="True"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
-                         FontFamily="Consolas, Cascadia Mono, monospace"
-                         FontSize="12"
-                         MaxHeight="160" />
+                <TextBox Text="{Binding GameLogText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                         FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" MaxHeight="200" />
               </StackPanel>
             </Border>
           </StackPanel>
 
-          <!-- LAYER 5: REVIEW & BUILD -->
-          <StackPanel Spacing="18" IsVisible="{Binding IsBuildActive}">
-            <Grid ColumnDefinitions="*,16,Auto">
-              <StackPanel Grid.Column="0" Spacing="4">
-                <TextBlock Text="5. Review &amp; Build" FontSize="22" FontWeight="Bold" />
-                <TextBlock Text="Compile your project through WARNO's SDK (CreateNewMod / GenerateMod) and activate it for launch."
-                           Foreground="{StaticResource StudioTextMutedBrush}"
-                           TextWrapping="Wrap" />
+          <!-- ======== 5. REVIEW & BUILD ======== -->
+          <StackPanel Spacing="20" IsVisible="{Binding IsBuildActive}">
+            <Grid ColumnDefinitions="*,24,Auto">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="h1" Text="Review &amp; build" />
+                <TextBlock Classes="lead" MaxWidth="760"
+                           Text="Check what will happen, then build. Studio runs Eugen's own mod tools and activates the result, so it's ready next time you start WARNO." />
               </StackPanel>
-
               <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Button Content="Preview Changes"
-                        IsEnabled="{Binding !IsPreviewBusy}"
-                        Command="{Binding PreviewDataChangesCommand}" />
-                <Button Classes="primary"
-                        Content="Build &amp; Activate in WARNO"
-                        IsEnabled="{Binding CanRunBuild}"
-                        Command="{Binding BuildAndActivateCommand}" />
+                <Button Content="Preview changes" IsEnabled="{Binding !IsPreviewBusy}" Command="{Binding PreviewDataChangesCommand}" />
+                <Button Classes="primary" Content="Build &amp; activate" IsEnabled="{Binding CanRunBuild}" Command="{Binding BuildAndActivateCommand}" />
               </StackPanel>
             </Grid>
 
             <Border Classes="card">
-              <StackPanel Spacing="12">
-                <TextBlock Text="Build Pipeline" FontSize="16" FontWeight="SemiBold" />
+              <StackPanel Spacing="14">
+                <TextBlock Classes="h3" Text="What the build will do" />
                 <ItemsControl ItemsSource="{Binding CurrentPlan.Steps}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:BuildPlanStep">
-                      <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                              BorderBrush="{StaticResource StudioBorderBrush}"
-                              BorderThickness="1"
-                              CornerRadius="8"
-                              Padding="12,10"
-                              Margin="0,0,0,8">
-                        <StackPanel Spacing="2">
-                          <TextBlock Text="{Binding Stage}"
-                                     FontWeight="SemiBold"
-                                     Foreground="{StaticResource StudioAccentBrush}" />
-                          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                      <Border Classes="row" Margin="0,0,0,8" Padding="16,12">
+                        <StackPanel Spacing="4">
+                          <TextBlock Text="{Binding Stage}" FontWeight="SemiBold" Foreground="{StaticResource StudioAccentBrush}" />
+                          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{StaticResource StudioTextSecondaryBrush}" />
                         </StackPanel>
                       </Border>
                     </DataTemplate>
@@ -1052,33 +1094,32 @@
             </Border>
 
             <Border Classes="card">
-              <StackPanel Spacing="10">
+              <StackPanel Spacing="14">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="SDK Build Output Log" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  <Button Grid.Column="1" Content="Copy Log" FontSize="12" Padding="10,4" Click="OnCopyBuildLog" />
+                  <TextBlock Classes="h3" Text="Build log" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="small" Content="Copy log" Click="OnCopyBuildLog" />
                 </Grid>
-                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsBuilding}">
-                  <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="10"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource StudioAccentBrush}" />
-                  <TextBlock Grid.Column="1" Text="{Binding BuildProgressText}" Margin="10,0,0,0"
-                             FontSize="12" VerticalAlignment="Center" />
-                </Grid>
-                <ProgressBar IsIndeterminate="True" Height="2" IsVisible="{Binding IsBuilding}"
-                             Foreground="{StaticResource StudioAccentBrush}" Opacity="0.6" />
-                <ScrollViewer MaxHeight="260" Background="{StaticResource StudioBgBrush}">
-                  <ItemsControl ItemsSource="{Binding BuildLogs}" Margin="10">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
-                        <SelectableTextBlock Text="{Binding}"
-                                   FontFamily="Consolas, Cascadia Mono, monospace"
-                                   FontSize="12"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,3" />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
+                <StackPanel Spacing="6" IsVisible="{Binding IsBuilding}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="10" VerticalAlignment="Center" Foreground="{StaticResource StudioAccentBrush}" />
+                    <TextBlock Grid.Column="1" Text="{Binding BuildProgressText}" Margin="12,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  </Grid>
+                  <ProgressBar IsIndeterminate="True" Height="2" Foreground="{StaticResource StudioAccentBrush}" Opacity="0.6" />
+                </StackPanel>
+                <Border Classes="empty" IsVisible="{Binding HasNoBuildLogs}">
+                  <TextBlock Classes="hint" Text="Press Build &amp; activate. Every step Studio and Eugen's tools take is listed here, and you can copy it." />
+                </Border>
+                <Border IsVisible="{Binding HasBuildLogs}" Background="{StaticResource StudioBgBrush}" CornerRadius="8" Padding="14,10">
+                  <ScrollViewer MaxHeight="360">
+                    <ItemsControl ItemsSource="{Binding BuildLogs}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <SelectableTextBlock Text="{Binding}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,3" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Border>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -1086,30 +1127,16 @@
       </ScrollViewer>
     </Grid>
 
-    <!-- Bottom Status Bar -->
-    <Border Grid.Row="2"
-            Background="{StaticResource StudioSurfaceBrush}"
-            BorderBrush="{StaticResource StudioBorderBrush}"
-            BorderThickness="0,1,0,0"
-            Padding="18,8">
-      <Grid ColumnDefinitions="*,Auto,Auto">
-        <TextBlock Text="{Binding StatusMessage}"
-                   FontSize="12"
-                   TextTrimming="CharacterEllipsis"
-                   MaxLines="1"
-                   Foreground="{StaticResource StudioTextMutedBrush}" />
-        <Grid Grid.Column="1" Width="180" Margin="12,0" VerticalAlignment="Center">
-          <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="6"
-                       IsVisible="{Binding IsBuilding}"
-                       Foreground="{StaticResource StudioAccentBrush}" />
-          <ProgressBar IsIndeterminate="True" Height="4"
-                       IsVisible="{Binding IsIndeterminateBusy}"
-                       Foreground="{StaticResource StudioAccentBrush}" />
+    <!-- ============ STATUS BAR ============ -->
+    <Border Grid.Row="2" Background="{StaticResource StudioSurfaceBrush}" BorderBrush="{StaticResource StudioBorderBrush}"
+            BorderThickness="0,1,0,0" Padding="20,8">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="{Binding StatusMessage}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1"
+                   Foreground="{StaticResource StudioTextMutedBrush}" VerticalAlignment="Center" />
+        <Grid Grid.Column="1" Width="200" Margin="16,0,0,0" VerticalAlignment="Center">
+          <ProgressBar Minimum="0" Maximum="1" Value="{Binding BuildProgress}" Height="6" IsVisible="{Binding IsBuilding}" Foreground="{StaticResource StudioAccentBrush}" />
+          <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsIndeterminateBusy}" Foreground="{StaticResource StudioAccentBrush}" />
         </Grid>
-        <TextBlock Grid.Column="2"
-                   Text="WARNO Studio • .NET + Avalonia"
-                   FontSize="12"
-                   Foreground="{StaticResource StudioTextMutedBrush}" />
       </Grid>
     </Border>
   </Grid>

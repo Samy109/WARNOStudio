@@ -24,6 +24,13 @@ public enum StudioSection
     Build
 }
 
+public sealed record QuickNdfFile(string Title, string Path);
+
+public sealed record AdditiveKindOption(AdditiveOperationKind Kind, string Display, string NameLabel, string ValueLabel, string Help)
+{
+    public override string ToString() => Display;
+}
+
 public sealed record NdfPropertyRow(string ObjectName, string PropertyName, string ValueText);
 public sealed record NdfFileTab(string RelativePath, string Title, NdfDocument Document, bool IsLocalFile);
 
@@ -89,7 +96,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private string _mergePlanSearch = string.Empty;
 
     [ObservableProperty]
-    private string _mergePlanSummary = "Add 1 or more mods and press 'Analyze Merge Plan' to inspect every file and conflict.";
+    private string _mergePlanSummary = "Not analyzed yet.";
 
     [ObservableProperty]
     private FileMergeDecision? _selectedMergeDecision;
@@ -123,6 +130,291 @@ public sealed partial class StudioViewModel : ObservableObject
     [ObservableProperty]
     private string _newRuleValueText = "25";
 
+    // --- Rule composer dropdowns, filled from the selected NDF file (vanilla plus this project's source mods) ---
+    public sealed record FilterKindOption(string Kind, string Display)
+    {
+        public override string ToString() => Display;
+    }
+
+    public IReadOnlyList<FilterKindOption> FilterKinds { get; } =
+    [
+        new(RuleCatalog.AllKind, "All objects in the file"),
+        new(RuleCatalog.FactoryKind, "Factory"),
+        new(RuleCatalog.TagKind, "Tag"),
+        new(RuleCatalog.NameKind, "Unit / object"),
+        new(RuleCatalog.ListKind, "Manual list"),
+    ];
+
+    private readonly Dictionary<string, RuleCatalog> _ruleCatalogs = new(StringComparer.OrdinalIgnoreCase);
+    private bool _syncingRuleEditor;
+
+    [ObservableProperty] private RuleCatalog? _ruleCatalog;
+    [ObservableProperty] private bool _isRuleCatalogLoading;
+    [ObservableProperty] private FilterKindOption? _selectedFilterKind;
+    [ObservableProperty] private IReadOnlyList<RuleFilterOption> _filterValueOptions = [];
+    [ObservableProperty] private RuleFilterOption? _selectedFilterValue;
+    [ObservableProperty] private IReadOnlyList<RulePropertyOption> _propertyOptions = [];
+    [ObservableProperty] private RulePropertyOption? _selectedRuleProperty;
+    [ObservableProperty] private IReadOnlyList<RuleOperation> _availableRuleOperations = Enum.GetValues<RuleOperation>();
+    [ObservableProperty] private decimal? _newRuleNumber = 25;
+    [ObservableProperty] private string? _newRuleSetValue;
+
+    public bool IsFilterValueVisible => SelectedFilterKind is { Kind: not RuleCatalog.AllKind };
+    public bool IsNumberRuleValue => SelectedRuleProperty is null or { Kind: RuleValueKind.Number };
+    public bool IsChoiceRuleValue => !IsNumberRuleValue;
+    public IReadOnlyList<string> RuleChoiceValues => SelectedRuleProperty?.Values ?? [];
+    public string RuleValueHint => SelectedRuleProperty switch
+    {
+        { Kind: RuleValueKind.Number } p => NewRuleOperation switch
+        {
+            RuleOperation.PercentChange => "Percent change, e.g. 25 or -10",
+            RuleOperation.Multiply => "Multiplier, e.g. 1.5",
+            RuleOperation.Add => $"Amount to add{(p.WholeNumbers ? " (whole numbers in the game data)" : "")}",
+            _ => $"New value (game data ranges {p.Min:0.####} to {p.Max:0.####})"
+        },
+        { Kind: RuleValueKind.Boolean } => "True or False",
+        { } p => $"One of the {p.Values.Count} values the game uses",
+        _ => ""
+    };
+
+    partial void OnNewRuleNdfPathChanged(string value) => _ = LoadRuleCatalogAsync(value);
+
+    /// <summary>What a file holds (objects, factories, tags, typed fields), read from vanilla and this project's source mods; cached per file.</summary>
+    private async Task<RuleCatalog?> GetRuleCatalogAsync(string path)
+    {
+        var key = WarnoRulePresets.Canonical(path ?? "").Trim();
+        if (key.Length == 0) return null;
+        if (_ruleCatalogs.TryGetValue(key, out var cached)) return cached;
+        var paths = _warnoPaths;
+        var sources = Project.Sources.Entries.Where(e => e.Enabled && !string.IsNullOrWhiteSpace(e.LocalPath)).Select(e => e.LocalPath!).ToList();
+        var catalog = await Task.Run(() =>
+        {
+            var texts = new List<string>();
+            if (paths is not null)
+            {
+                try { texts.Add(_vanillaArchive.ReadText(paths, key)); } catch { }
+            }
+            foreach (var root in sources)
+            {
+                var file = Path.Combine(root, key.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(file)) texts.Add(File.ReadAllText(file));
+            }
+            return RuleCatalog.Build(texts);
+        });
+        _ruleCatalogs[key] = catalog;
+        if (key.Equals(WarnoRulePresets.Units, StringComparison.OrdinalIgnoreCase))
+        {
+            OnPropertyChanged(nameof(UnitTemplateOptions));
+            // The dropdown only selects an item that's in its list, and won't take the same value twice: set it again.
+            var template = NewUnitTemplateName;
+            Dispatcher.UIThread.Post(() => { NewUnitTemplateName = ""; NewUnitTemplateName = template; });
+        }
+        return catalog;
+    }
+
+    private async Task LoadRuleCatalogAsync(string path)
+    {
+        var key = WarnoRulePresets.Canonical(path ?? "").Trim();
+        if (key.Length == 0) return;
+        if (!_ruleCatalogs.TryGetValue(key, out var catalog))
+        {
+            IsRuleCatalogLoading = true;
+            try
+            {
+                catalog = await GetRuleCatalogAsync(key);
+                if (catalog is null) return;
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not read {key} for the rule editor: {ex.Message}";
+                return;
+            }
+            finally { IsRuleCatalogLoading = false; }
+        }
+        if (!WarnoRulePresets.Canonical(NewRuleNdfPath ?? "").Trim().Equals(key, StringComparison.OrdinalIgnoreCase)) return;
+        RuleCatalog = catalog;
+        PropertyOptions = catalog.Properties;
+        SyncRuleEditorFromText();
+    }
+
+    /// <summary>Points the dropdowns at the rule currently in the text fields (from a preset, an edit or a manual list).</summary>
+    private void SyncRuleEditorFromText()
+    {
+        _syncingRuleEditor = true;
+        try
+        {
+            var filter = (NewRuleFilter ?? "").Trim();
+            var colon = filter.IndexOf(':');
+            var kind = filter.Length == 0 || filter.Equals("All", StringComparison.OrdinalIgnoreCase) ? RuleCatalog.AllKind
+                : colon > 0 ? filter[..colon].Trim() : RuleCatalog.TagKind;
+            var term = colon > 0 ? filter[(colon + 1)..].Trim() : filter;
+            SelectedFilterKind = FilterKinds.FirstOrDefault(k => k.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)) ?? FilterKinds[0];
+            FilterValueOptions = OptionsForFilterKind(SelectedFilterKind.Kind);
+            SelectedFilterValue = SelectedFilterKind.Kind == RuleCatalog.AllKind ? null
+                : FilterValueOptions.FirstOrDefault(o => o.Value.Equals(term, StringComparison.OrdinalIgnoreCase))
+                  ?? FilterValueOptions.FirstOrDefault(o => term.Equals("Tank", StringComparison.OrdinalIgnoreCase) && o.Value == "Tanks"
+                                                         || term.StartsWith("Reco", StringComparison.OrdinalIgnoreCase) && o.Value == "Recons");
+
+            var property = (NewRuleProperty ?? "").Trim();
+            var match = PropertyOptions.FirstOrDefault(p => p.Name.Equals(property, StringComparison.OrdinalIgnoreCase));
+            if (match is null && property.Length > 0)
+            {
+                // A full path or a field this file doesn't have: keep it, as a number field, so the rule isn't lost.
+                match = new RulePropertyOption(property, NewRuleSetValue is null ? RuleValueKind.Number : RuleValueKind.Choice, 0, false, null, null,
+                    NewRuleSetValue is null ? [] : [NewRuleSetValue]);
+                PropertyOptions = [match, .. PropertyOptions];
+            }
+            SelectedRuleProperty = match;
+            ApplyPropertyKind();
+            if (decimal.TryParse(NewRuleValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) NewRuleNumber = n;
+        }
+        finally { _syncingRuleEditor = false; }
+    }
+
+    private IReadOnlyList<RuleFilterOption> OptionsForFilterKind(string kind) => kind switch
+    {
+        RuleCatalog.FactoryKind => RuleCatalog?.Factories ?? [],
+        RuleCatalog.TagKind => ProjectTags
+            .Where(t => !(RuleCatalog?.Tags ?? []).Any(g => g.Value.Equals(t.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(t => new RuleFilterOption(RuleCatalog.TagKind, t.Name, $"{t.Name}  (your tag, {t.ObjectNames.Count})", t.ObjectNames.Count) { Members = t.ObjectNames.ToList() })
+            .Concat((RuleCatalog?.Tags ?? []).OrderByDescending(t => t.Count).ThenBy(t => t.Value, StringComparer.OrdinalIgnoreCase))
+            .ToList(),
+        RuleCatalog.NameKind => RuleCatalog?.Objects ?? [],
+        RuleCatalog.ListKind => ManualLists
+            .Where(l => WarnoRulePresets.Canonical(l.RelativeNdfPath).Equals(WarnoRulePresets.Canonical(NewRuleNdfPath ?? ""), StringComparison.OrdinalIgnoreCase))
+            .Select(l => new RuleFilterOption(RuleCatalog.ListKind, l.Name, $"{l.Name}  ({l.ObjectNames.Count})", l.ObjectNames.Count)).ToList(),
+        _ => []
+    };
+
+    partial void OnSelectedFilterKindChanged(FilterKindOption? value)
+    {
+        OnPropertyChanged(nameof(IsFilterValueVisible));
+        if (_syncingRuleEditor || value is null) return;
+        FilterValueOptions = OptionsForFilterKind(value.Kind);
+        SelectedFilterValue = null;
+        _syncingRuleEditor = true;
+        NewRuleFilter = value.Kind == RuleCatalog.AllKind ? "" : "";
+        _syncingRuleEditor = false;
+        UpdateAutoRuleName();
+    }
+
+    partial void OnSelectedFilterValueChanged(RuleFilterOption? value)
+    {
+        if (_syncingRuleEditor || value is null) return;
+        _syncingRuleEditor = true;
+        NewRuleFilter = value.FilterText;
+        _syncingRuleEditor = false;
+        UpdateAutoRuleName();
+    }
+
+    partial void OnNewRuleFilterChanged(string value)
+    {
+        if (!_syncingRuleEditor && RuleCatalog is not null) SyncRuleEditorFromText();
+    }
+
+    partial void OnNewRulePropertyChanged(string value)
+    {
+        if (!_syncingRuleEditor && RuleCatalog is not null) SyncRuleEditorFromText();
+    }
+
+    partial void OnSelectedRulePropertyChanged(RulePropertyOption? value)
+    {
+        OnPropertyChanged(nameof(IsNumberRuleValue));
+        OnPropertyChanged(nameof(IsChoiceRuleValue));
+        OnPropertyChanged(nameof(RuleChoiceValues));
+        OnPropertyChanged(nameof(RuleValueHint));
+        // The value dropdown only selects an item that is in its list, and the binding won't push the same value twice.
+        // Once the new list is in, set the value again (cleared first) so the dropdown shows it.
+        Dispatcher.UIThread.Post(() =>
+        {
+            var current = NewRuleSetValue;
+            if (current is null) return;
+            var wasSyncing = _syncingRuleEditor;
+            _syncingRuleEditor = true;
+            NewRuleSetValue = null;
+            NewRuleSetValue = current;
+            _syncingRuleEditor = wasSyncing;
+        });
+        if (_syncingRuleEditor || value is null) return;
+        _syncingRuleEditor = true;
+        NewRuleProperty = value.Name;
+        _syncingRuleEditor = false;
+        ApplyPropertyKind();
+        UpdateAutoRuleName();
+    }
+
+    /// <summary>Number fields allow every operation; True/False and choice fields can only be Set to one of their values.</summary>
+    private void ApplyPropertyKind()
+    {
+        if (SelectedRuleProperty is null or { Kind: RuleValueKind.Number })
+        {
+            AvailableRuleOperations = Enum.GetValues<RuleOperation>();
+            if (!_syncingRuleEditor) NewRuleSetValue = null;
+        }
+        else
+        {
+            AvailableRuleOperations = [RuleOperation.Set];
+            NewRuleOperation = RuleOperation.Set;
+            if (NewRuleSetValue is null || !SelectedRuleProperty.Values.Contains(NewRuleSetValue))
+                NewRuleSetValue = SelectedRuleProperty.Values.FirstOrDefault();
+        }
+        OnPropertyChanged(nameof(RuleValueHint));
+    }
+
+    /// <summary>
+    /// The Operation dropdown's selection. A ComboBox clears its selection to null while its list is swapped;
+    /// that must not reach the (non-nullable) rule operation.
+    /// </summary>
+    public RuleOperation? SelectedRuleOperation
+    {
+        get => NewRuleOperation;
+        set { if (value is { } op) NewRuleOperation = op; }
+    }
+
+    partial void OnNewRuleOperationChanged(RuleOperation value)
+    {
+        OnPropertyChanged(nameof(SelectedRuleOperation));
+        OnPropertyChanged(nameof(RuleValueHint));
+        UpdateAutoRuleName();
+    }
+
+    partial void OnNewRuleNumberChanged(decimal? value)
+    {
+        if (value is { } n) NewRuleValueText = n.ToString(CultureInfo.InvariantCulture);
+        UpdateAutoRuleName();
+    }
+
+    partial void OnNewRuleSetValueChanged(string? value) => UpdateAutoRuleName();
+
+    // The rule name follows the choices made until the user types a name of their own.
+    private string? _autoRuleName;
+    private bool _settingAutoRuleName;
+
+    partial void OnNewRuleNameChanged(string value)
+    {
+        if (!_settingAutoRuleName) _autoRuleName = null;
+    }
+
+    private bool RuleNameIsAuto => _autoRuleName is not null && NewRuleName == _autoRuleName
+                                   || string.IsNullOrWhiteSpace(NewRuleName)
+                                   || RulePresets.Any(p => p.Name == NewRuleName);
+
+    private void UpdateAutoRuleName()
+    {
+        if (_syncingRuleEditor || _editingRule is not null || !RuleNameIsAuto || string.IsNullOrWhiteSpace(NewRuleProperty)) return;
+        var value = IsChoiceRuleValue ? $"= {NewRuleSetValue}" : NewRuleOperation switch
+        {
+            RuleOperation.PercentChange => $"{(NewRuleNumber >= 0 ? "+" : "")}{NewRuleNumber:0.####}%",
+            RuleOperation.Multiply => $"×{NewRuleNumber:0.####}",
+            RuleOperation.Add => $"{(NewRuleNumber >= 0 ? "+" : "")}{NewRuleNumber:0.####}",
+            _ => $"= {NewRuleNumber:0.####}"
+        };
+        var target = SelectedFilterKind is { Kind: not RuleCatalog.AllKind } && SelectedFilterValue is { } f ? $" · {f.Kind}: {f.Value}" : " · all";
+        _settingAutoRuleName = true;
+        NewRuleName = _autoRuleName = $"{NewRuleProperty} {value}{target}";
+        _settingAutoRuleName = false;
+    }
+
     public ObservableCollection<BalanceRule> SimpleRules { get; } = [];
 
     // Live Preview results
@@ -130,7 +422,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private bool _isPreviewBusy;
 
     [ObservableProperty]
-    private string _previewSummary = "Press 'Preview Against WARNO' to see exact old → new values.";
+    private string _previewSummary = "Not run yet.";
 
     public ObservableCollection<RuleEditPreview> PreviewEdits { get; } = [];
 
@@ -163,6 +455,204 @@ public sealed partial class StudioViewModel : ObservableObject
 
     [ObservableProperty]
     private string _newOverrideValue = string.Empty;
+
+    // --- Advanced NDF: open a file, find an object, change its values ---
+    public IReadOnlyList<QuickNdfFile> QuickNdfFiles { get; } =
+    [
+        new("Units", WarnoRulePresets.Units),
+        new("Ammunition", "GameData/Generated/Gameplay/Gfx/Ammunition.ndf"),
+        new("Missiles", "GameData/Generated/Gameplay/Gfx/AmmunitionMissiles.ndf"),
+        new("Weapons", "GameData/Generated/Gameplay/Gfx/WeaponDescriptor.ndf"),
+        new("Buildings", "GameData/Generated/Gameplay/Gfx/BuildingDescriptors.ndf"),
+    ];
+
+    public ObservableCollection<NdfEditRow> PropertyEditRows { get; } = [];
+    private List<NdfEditRow> _allEditRows = [];
+
+    [ObservableProperty] private string _propertySearch = string.Empty;
+    [ObservableProperty] private bool _showChangedFieldsOnly;
+    [ObservableProperty] private string? _fileToOpen;
+    [ObservableProperty] private bool _isNdfFileLoading;
+    [ObservableProperty] private IReadOnlyList<NdfOverride> _overridesForOpenFile = [];
+    [ObservableProperty] private IReadOnlyList<AdditiveOperation> _additivesForOpenFile = [];
+    [ObservableProperty] private string _openFileChangesSummary = "Open a file to see this project's changes to it.";
+
+    public bool HasLoadedNdfFile => _loadedNdfDocument is not null;
+    public bool HasNoLoadedNdfFile => !HasLoadedNdfFile;
+    public bool HasSelectedNdfObject => SelectedNdfObject is not null;
+    public bool ShowPickObjectHint => HasLoadedNdfFile && !HasSelectedNdfObject;
+    public string OpenNdfFileTitle => ActiveNdfTab?.Title ?? "";
+    public bool HasOpenFileChanges => OverridesForOpenFile.Count + AdditivesForOpenFile.Count > 0;
+    public IReadOnlyList<string> OpenFileObjectNames => _loadedNdfDocument?.Objects.Where(o => o.Name.Length > 0 && !o.IsAlias).Select(o => o.Name).ToList() ?? [];
+    public IReadOnlyList<string> UnitTemplateOptions =>
+        _ruleCatalogs.TryGetValue(WarnoRulePresets.Units, out var units)
+            ? units.Objects.Select(o => o.Value).Where(n => n.StartsWith("Descriptor_Unit_", StringComparison.OrdinalIgnoreCase)).ToList()
+            : [];
+
+    partial void OnFileToOpenChanged(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Equals(ActiveNdfTab?.RelativePath, StringComparison.OrdinalIgnoreCase)) return;
+        _ = OpenNdfFileAsync(value);
+    }
+
+    [RelayCommand]
+    private async Task OpenNdfFileAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        SelectedNdfFile = path;
+        await LoadNdfFileAsync();
+    }
+
+    partial void OnPropertySearchChanged(string value) => ApplyEditRowFilter();
+    partial void OnShowChangedFieldsOnlyChanged(bool value) => ApplyEditRowFilter();
+
+    private void ApplyEditRowFilter()
+    {
+        PropertyEditRows.Clear();
+        var q = PropertySearch.Trim();
+        foreach (var row in _allEditRows)
+        {
+            if (ShowChangedFieldsOnly && !row.IsChanged) continue;
+            if (q.Length > 0 && !row.Path.Contains(q, StringComparison.OrdinalIgnoreCase) && !row.CurrentValue.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+            PropertyEditRows.Add(row);
+        }
+    }
+
+    private async Task BuildEditRowsAsync(NdfObject obj)
+    {
+        var file = SelectedNdfFile.Trim();
+        var catalog = await GetRuleCatalogAsync(file);
+        if (!ReferenceEquals(SelectedNdfObject, obj)) return;
+        var known = catalog?.Properties.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase) ?? [];
+        // A list entry that only links to another object (ModulesDescriptors[3] = ~/TargetCoordinator...) is structure,
+        // not a value to tune; it stays reachable through "Type a change by hand".
+        static bool IsLink(NdfPropertyRow p) =>
+            p.PropertyName.EndsWith(']') && (p.ValueText.StartsWith("~/") || p.ValueText.StartsWith("$/") || !p.ValueText.Contains(' ') && char.IsUpper(p.ValueText.FirstOrDefault()) && !p.ValueText.Contains('\''));
+        _allEditRows = SelectedObjectProperties
+            .Where(p => !IsLink(p))
+            .Select(p => new NdfEditRow(file, obj.Name, p.PropertyName, p.ValueText, known.GetValueOrDefault(p.PropertyName.Split('.').Last())))
+            .ToList();
+        ApplyOverridesToRows();
+        ApplyEditRowFilter();
+    }
+
+    private void ApplyOverridesToRows()
+    {
+        foreach (var row in _allEditRows)
+        {
+            row.OverrideValue = NdfOverrides.FirstOrDefault(o => o.Enabled && SameOverride(o, row.File, row.ObjectName, row.Path))?.NewValue;
+            row.ResetEditor();
+        }
+    }
+
+    private static bool SameOverride(NdfOverride o, string file, string obj, string path) =>
+        WarnoRulePresets.Canonical(o.RelativeNdfPath).Equals(WarnoRulePresets.Canonical(file), StringComparison.OrdinalIgnoreCase) &&
+        o.ObjectName.Equals(obj, StringComparison.OrdinalIgnoreCase) &&
+        o.PropertyPath.Equals(path, StringComparison.OrdinalIgnoreCase);
+
+    [RelayCommand]
+    private void ApplyEditRow(NdfEditRow? row)
+    {
+        if (row is null) return;
+        var value = row.EditedValue;
+        if (value is null) { StatusMessage = $"Enter a value for {row.ShortName} first."; return; }
+        var existing = NdfOverrides.FirstOrDefault(o => SameOverride(o, row.File, row.ObjectName, row.Path));
+        if (value == row.CurrentValue)
+        {
+            if (existing is not null) RemoveNdfOverride(existing);
+            StatusMessage = $"{row.ObjectName}.{row.ShortName} is back to the game's value ({value}).";
+            return;
+        }
+        if (existing is null)
+        {
+            existing = new NdfOverride { RelativeNdfPath = row.File, ObjectName = row.ObjectName, PropertyPath = row.Path, NewValue = value, OriginalValue = row.CurrentValue, Enabled = true };
+            Project.Data.NdfOverrides.Add(existing);
+            NdfOverrides.Add(existing);
+        }
+        else
+        {
+            existing.NewValue = value;
+            existing.Enabled = true;
+            var i = NdfOverrides.IndexOf(existing);
+            NdfOverrides[i] = existing;
+        }
+        RefreshPlan();
+        RefreshOpenFileChanges();
+        StatusMessage = $"{row.ObjectName}.{row.ShortName}: {row.CurrentValue} → {value}";
+    }
+
+    [RelayCommand]
+    private void ResetEditRow(NdfEditRow? row)
+    {
+        if (row is null) return;
+        var existing = NdfOverrides.FirstOrDefault(o => SameOverride(o, row.File, row.ObjectName, row.Path));
+        if (existing is not null) RemoveNdfOverride(existing);
+        else row.ResetEditor();
+    }
+
+    [RelayCommand]
+    private void GoToOverride(NdfOverride? ov)
+    {
+        if (ov is null || _loadedNdfDocument is null) return;
+        var obj = _loadedNdfDocument.Objects.FirstOrDefault(o => o.Name.Equals(ov.ObjectName, StringComparison.OrdinalIgnoreCase));
+        if (obj is null) { StatusMessage = $"{ov.ObjectName} isn't in the open file."; return; }
+        NdfSearchQuery = "";
+        SelectedNdfObject = obj;
+        PropertySearch = ov.PropertyPath.Split('.').Last();
+    }
+
+    private void RefreshOpenFileChanges()
+    {
+        var file = WarnoRulePresets.Canonical(SelectedNdfFile ?? "");
+        bool Here(string p) => WarnoRulePresets.Canonical(p).Equals(file, StringComparison.OrdinalIgnoreCase);
+        OverridesForOpenFile = HasLoadedNdfFile ? NdfOverrides.Where(o => Here(o.RelativeNdfPath)).ToList() : [];
+        AdditivesForOpenFile = HasLoadedNdfFile ? AdditiveOperations.Where(a => Here(a.RelativeNdfPath)).ToList() : [];
+        var elsewhere = NdfOverrides.Count + AdditiveOperations.Count - OverridesForOpenFile.Count - AdditivesForOpenFile.Count;
+        OpenFileChangesSummary = !HasLoadedNdfFile
+            ? "Open a file to see this project's changes to it."
+            : HasOpenFileChanges || elsewhere > 0
+                ? $"{OverridesForOpenFile.Count} value change(s) and {AdditivesForOpenFile.Count} addition(s) in this file" + (elsewhere > 0 ? $"; {elsewhere} more in other files." : ".")
+                : "No changes to this file yet. Pick an object, change a value and press Change.";
+        OnPropertyChanged(nameof(HasOpenFileChanges));
+        ApplyOverridesToRows();
+        if (ShowChangedFieldsOnly) ApplyEditRowFilter();
+    }
+
+    private void RaiseNdfBrowserState()
+    {
+        OnPropertyChanged(nameof(HasLoadedNdfFile));
+        OnPropertyChanged(nameof(HasNoLoadedNdfFile));
+        OnPropertyChanged(nameof(HasSelectedNdfObject));
+        OnPropertyChanged(nameof(ShowPickObjectHint));
+        OnPropertyChanged(nameof(OpenNdfFileTitle));
+        OnPropertyChanged(nameof(OpenFileObjectNames));
+        OnPropertyChanged(nameof(SelectedNdfObjectName));
+        OnPropertyChanged(nameof(SelectedNdfObjectType));
+    }
+
+    // Additions (clone / add a field / add to a list), with labels that say what each field is for.
+    public IReadOnlyList<AdditiveKindOption> AdditiveKindOptions { get; } =
+    [
+        new(AdditiveOperationKind.AppendListElement, "Add an item to a list", "List field (e.g. TagSet)", "Item to add (e.g. 'HeavyTank')", "Adds one item to a list field of the chosen object."),
+        new(AdditiveOperationKind.AddPropertyToObject, "Add a field to an object", "Field name", "Field value", "Adds a field the object doesn't have yet."),
+        new(AdditiveOperationKind.CloneObjectFromTemplate, "Copy an object under a new name", "New object name", "(not used)", "Copies the chosen object as a new one; its GUID is regenerated."),
+    ];
+
+    [ObservableProperty] private AdditiveKindOption? _selectedAdditiveKindOption;
+
+    partial void OnSelectedAdditiveKindOptionChanged(AdditiveKindOption? value)
+    {
+        if (value is not null) NewAdditiveKind = value.Kind;
+        OnPropertyChanged(nameof(AdditiveNameLabel));
+        OnPropertyChanged(nameof(AdditiveValueLabel));
+        OnPropertyChanged(nameof(AdditiveHelp));
+    }
+
+    public string AdditiveNameLabel => SelectedAdditiveKindOption?.NameLabel ?? "Name";
+    public string AdditiveValueLabel => SelectedAdditiveKindOption?.ValueLabel ?? "Value";
+    public string AdditiveHelp => SelectedAdditiveKindOption?.Help ?? "";
+    public string SelectedNdfObjectName => SelectedNdfObject?.Name ?? "";
+    public string SelectedNdfObjectType => SelectedNdfObject?.TypeName ?? "";
 
     public ObservableCollection<NdfObject> FilteredNdfObjects { get; } = [];
     public ObservableCollection<NdfPropertyRow> SelectedObjectProperties { get; } = [];
@@ -263,7 +753,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private string _newScenarioEnvironment = "Auto (Source)";
 
     [ObservableProperty]
-    private string _scenarioScanStatus = "Click 'Scan WARNO Maps' to load installed skirmish scenarios.";
+    private string _scenarioScanStatus = "Press Scan installed maps to list the skirmish maps you have.";
 
     // Layer 4: Runtime Mod Loader (Full WarnoModLoader Framework)
     [ObservableProperty]
@@ -325,7 +815,258 @@ public sealed partial class StudioViewModel : ObservableObject
     public bool IsAiLogicActive => ActiveSection == StudioSection.AiLogic;
     public bool IsBuildActive => ActiveSection == StudioSection.Build;
 
-    public bool IsSimpleDataMode => !IsAdvancedNdfMode;
+    public bool IsSimpleDataMode => !IsAdvancedNdfMode && !IsTagsMode;
+
+    // Empty states: each list shows a short explanation instead of a bare box when it has nothing yet.
+    public bool HasSourceEntries => SourceEntries.Count > 0;
+    public bool HasNoSourceEntries => SourceEntries.Count == 0;
+    public bool HasMergeDecisions => FilteredMergeDecisions.Count > 0 || MergePlanNotes.Count > 0;
+    public bool HasNoMergeDecisions => !HasMergeDecisions;
+    public bool HasSimpleRules => SimpleRules.Count > 0;
+    public bool HasNoSimpleRules => SimpleRules.Count == 0;
+    public bool HasPreviewEdits => PreviewEdits.Count > 0;
+    public bool HasNoPreviewEdits => PreviewEdits.Count == 0;
+    public bool HasScenarios => Scenarios.Count > 0;
+    public bool HasNoScenarios => Scenarios.Count == 0;
+    public bool HasDiscoveredScenarios => DiscoveredScenarios.Count > 0;
+    public bool HasNoDiscoveredScenarios => DiscoveredScenarios.Count == 0;
+    public bool HasScenarioZones => DiscoveredScenarioZones.Count > 0;
+    public bool HasGraphs => AiGraphs.Count > 0;
+    public bool HasNoGraphs => AiGraphs.Count == 0;
+    public bool HasBuildLogs => BuildLogs.Count > 0;
+    public bool HasNoBuildLogs => BuildLogs.Count == 0;
+    public bool HasIntegrityIssues => IntegrityIssues.Count > 0;
+
+    private void WatchEmptyStates()
+    {
+        void Watch(System.Collections.Specialized.INotifyCollectionChanged c, params string[] names) =>
+            c.CollectionChanged += (_, _) => { foreach (var n in names) OnPropertyChanged(n); };
+        Watch(SourceEntries, nameof(HasSourceEntries), nameof(HasNoSourceEntries));
+        Watch(FilteredMergeDecisions, nameof(HasMergeDecisions), nameof(HasNoMergeDecisions));
+        Watch(MergePlanNotes, nameof(HasMergeDecisions), nameof(HasNoMergeDecisions));
+        Watch(SimpleRules, nameof(HasSimpleRules), nameof(HasNoSimpleRules));
+        Watch(PreviewEdits, nameof(HasPreviewEdits), nameof(HasNoPreviewEdits));
+        Watch(Scenarios, nameof(HasScenarios), nameof(HasNoScenarios));
+        Watch(DiscoveredScenarios, nameof(HasDiscoveredScenarios), nameof(HasNoDiscoveredScenarios));
+        Watch(DiscoveredScenarioZones, nameof(HasScenarioZones));
+        Watch(AiGraphs, nameof(HasGraphs), nameof(HasNoGraphs));
+        Watch(BuildLogs, nameof(HasBuildLogs), nameof(HasNoBuildLogs));
+        Watch(IntegrityIssues, nameof(HasIntegrityIssues));
+        Watch(ProjectTags, nameof(HasNoTags));
+    }
+
+    [ObservableProperty] private string _installedModSearch = "";
+    public IReadOnlyList<InstalledMod> FilteredAvailableMods => string.IsNullOrWhiteSpace(InstalledModSearch)
+        ? AvailableMods
+        : AvailableMods.Where(m => m.Name.Contains(InstalledModSearch.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+    partial void OnInstalledModSearchChanged(string value) => OnPropertyChanged(nameof(FilteredAvailableMods));
+
+    [ObservableProperty] private bool _isTagsMode;
+
+    // The three-way switch at the top of Units & Data.
+    public bool IsRulesModeSelected
+    {
+        get => IsSimpleDataMode;
+        set { if (value) { IsAdvancedNdfMode = false; IsTagsMode = false; } }
+    }
+    public bool IsTagsModeSelected
+    {
+        get => IsTagsMode;
+        set { if (value) { IsAdvancedNdfMode = false; IsTagsMode = true; } }
+    }
+    public bool IsEditModeSelected
+    {
+        get => IsAdvancedNdfMode && !IsTagsMode;
+        set { if (value) { IsTagsMode = false; IsAdvancedNdfMode = true; } }
+    }
+
+    partial void OnIsTagsModeChanged(bool value)
+    {
+        RaiseDataModeState();
+        if (value) _ = LoadTagUnitsAsync();
+    }
+
+    private void RaiseDataModeState()
+    {
+        OnPropertyChanged(nameof(IsSimpleDataMode));
+        OnPropertyChanged(nameof(IsRulesModeSelected));
+        OnPropertyChanged(nameof(IsTagsModeSelected));
+        OnPropertyChanged(nameof(IsEditModeSelected));
+    }
+
+    // --- Tags: name a group of units; the tag is written into their TagSet at build time ---
+    public ObservableCollection<ProjectTag> ProjectTags { get; } = [];
+    public ObservableCollection<TagUnitRow> TagUnitRows { get; } = [];
+    private List<TagUnitRow> _allTagUnitRows = [];
+
+    [ObservableProperty] private ProjectTag? _selectedProjectTag;
+    [ObservableProperty] private string _newTagName = "";
+    [ObservableProperty] private string _tagUnitSearch = "";
+    [ObservableProperty] private bool _tagShowMembersOnly;
+    [ObservableProperty] private FilterKindOption? _tagFilterKind;
+    [ObservableProperty] private IReadOnlyList<RuleFilterOption> _tagFilterValueOptions = [];
+    [ObservableProperty] private RuleFilterOption? _tagFilterValue;
+    [ObservableProperty] private bool _isTagUnitsLoading;
+
+    public IReadOnlyList<FilterKindOption> TagFilterKinds => FilterKinds.Where(k => k.Kind is RuleCatalog.AllKind or RuleCatalog.FactoryKind or RuleCatalog.TagKind).ToList();
+    public bool HasSelectedTag => SelectedProjectTag is not null;
+    public bool HasNoTags => ProjectTags.Count == 0;
+    public bool IsTagFilterValueVisible => TagFilterKind is { Kind: not RuleCatalog.AllKind };
+    public string SelectedTagSummary => SelectedProjectTag is { } t
+        ? $"{t.ObjectNames.Count} unit(s) carry '{t.Name}'. Rules can target them with Apply To → Tag → {t.Name}."
+        : "";
+    public string TagUnitListSummary => SelectedProjectTag is null ? "" : $"Showing {TagUnitRows.Count} of {_allTagUnitRows.Count} units";
+
+    private async Task LoadTagUnitsAsync()
+    {
+        if (_allTagUnitRows.Count > 0) { ApplyTagUnitFilter(); return; }
+        IsTagUnitsLoading = true;
+        try
+        {
+            var catalog = await GetRuleCatalogAsync(WarnoRulePresets.Units);
+            if (catalog is null) return;
+            var factoryOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in catalog.Factories) foreach (var m in f.Members) factoryOf[m] = f.Value;
+            _allTagUnitRows = catalog.Objects
+                .Where(o => o.Value.StartsWith("Descriptor_Unit_", StringComparison.OrdinalIgnoreCase) || factoryOf.ContainsKey(o.Value))
+                .Select(o => new TagUnitRow(o.Value, factoryOf.GetValueOrDefault(o.Value) ?? "", OnTagMembershipChanged))
+                .ToList();
+            TagFilterKind ??= TagFilterKinds[0];
+            SyncTagRows();
+        }
+        finally { IsTagUnitsLoading = false; }
+    }
+
+    partial void OnSelectedProjectTagChanged(ProjectTag? value)
+    {
+        OnPropertyChanged(nameof(HasSelectedTag));
+        OnPropertyChanged(nameof(SelectedTagSummary));
+        if (_suppressTagSelection) return;
+        NewTagName = value?.Name ?? "";
+        SyncTagRows();
+    }
+
+    /// <summary>Ticks the units that carry the selected tag, then re-applies the list filter.</summary>
+    private void SyncTagRows()
+    {
+        var members = SelectedProjectTag?.ObjectNames.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        foreach (var row in _allTagUnitRows) row.SetMember(members.Contains(row.Name));
+        ApplyTagUnitFilter();
+    }
+
+    partial void OnTagUnitSearchChanged(string value) => ApplyTagUnitFilter();
+    partial void OnTagShowMembersOnlyChanged(bool value) => ApplyTagUnitFilter();
+    partial void OnTagFilterValueChanged(RuleFilterOption? value) => ApplyTagUnitFilter();
+
+    partial void OnTagFilterKindChanged(FilterKindOption? value)
+    {
+        OnPropertyChanged(nameof(IsTagFilterValueVisible));
+        TagFilterValueOptions = value is null ? [] : OptionsForFilterKind(value.Kind);
+        TagFilterValue = null;
+        ApplyTagUnitFilter();
+    }
+
+    private void ApplyTagUnitFilter()
+    {
+        TagUnitRows.Clear();
+        if (SelectedProjectTag is null) { OnPropertyChanged(nameof(TagUnitListSummary)); return; }
+        var q = TagUnitSearch.Trim();
+        HashSet<string>? allowed = TagFilterKind is { Kind: not RuleCatalog.AllKind } && TagFilterValue is { } f
+            ? (f.Members.Count > 0 ? f.Members.ToHashSet(StringComparer.OrdinalIgnoreCase)
+               : ProjectTags.FirstOrDefault(t => t.Name.Equals(f.Value, StringComparison.OrdinalIgnoreCase))?.ObjectNames.ToHashSet(StringComparer.OrdinalIgnoreCase))
+            : null;
+        foreach (var row in _allTagUnitRows)
+        {
+            if (TagShowMembersOnly && !row.IsMember) continue;
+            if (allowed is not null && !allowed.Contains(row.Name)) continue;
+            if (q.Length > 0 && !row.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+            TagUnitRows.Add(row);
+        }
+        OnPropertyChanged(nameof(TagUnitListSummary));
+    }
+
+    private void OnTagMembershipChanged(TagUnitRow row)
+    {
+        if (SelectedProjectTag is not { } tag) return;
+        var has = tag.ObjectNames.Contains(row.Name, StringComparer.OrdinalIgnoreCase);
+        if (row.IsMember && !has) tag.ObjectNames.Add(row.Name);
+        else if (!row.IsMember && has) tag.ObjectNames.RemoveAll(n => n.Equals(row.Name, StringComparison.OrdinalIgnoreCase));
+        TagsChanged();
+    }
+
+    private void TagsChanged()
+    {
+        OnPropertyChanged(nameof(SelectedTagSummary));
+        OnPropertyChanged(nameof(HasNoTags));
+        var i = SelectedProjectTag is null ? -1 : ProjectTags.IndexOf(SelectedProjectTag);
+        if (i >= 0) { var t = ProjectTags[i]; _suppressTagSelection = true; ProjectTags[i] = t; SelectedProjectTag = t; _suppressTagSelection = false; }
+        RefreshPlan();
+    }
+
+    private bool _suppressTagSelection;
+
+    [RelayCommand]
+    private void CreateTag()
+    {
+        var name = NewTagName.Trim();
+        if (!ProjectTag.IsValidName(name)) { StatusMessage = "A tag name uses letters, digits and _ only, and starts with a letter (e.g. HeavyTank)."; return; }
+        if (ProjectTags.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { StatusMessage = $"There's already a tag called {name}."; return; }
+        var tag = new ProjectTag { Name = name, Enabled = true };
+        Project.Data.Tags.Add(tag);
+        ProjectTags.Add(tag);
+        SelectedProjectTag = tag;
+        OnPropertyChanged(nameof(HasNoTags));
+        RefreshPlan();
+        StatusMessage = $"Created tag {name}. Tick the units that should carry it.";
+    }
+
+    [RelayCommand]
+    private void RenameSelectedTag()
+    {
+        if (SelectedProjectTag is not { } tag) return;
+        var name = NewTagName.Trim();
+        if (!ProjectTag.IsValidName(name)) { StatusMessage = "A tag name uses letters, digits and _ only, and starts with a letter."; return; }
+        if (ProjectTags.Any(t => t != tag && t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { StatusMessage = $"There's already a tag called {name}."; return; }
+        var old = tag.Name;
+        tag.Name = name;
+        foreach (var rule in SimpleRules.Where(r => r.TargetFilter.Equals($"Tag:{old}", StringComparison.OrdinalIgnoreCase)))
+            rule.TargetFilter = $"Tag:{name}";
+        TagsChanged();
+        StatusMessage = $"Renamed tag {old} to {name}; rules that used it were updated.";
+    }
+
+    [RelayCommand]
+    private void DeleteTag(ProjectTag? tag)
+    {
+        if (tag is null) return;
+        Project.Data.Tags.Remove(tag);
+        ProjectTags.Remove(tag);
+        if (SelectedProjectTag == tag) SelectedProjectTag = ProjectTags.FirstOrDefault();
+        OnPropertyChanged(nameof(HasNoTags));
+        RefreshPlan();
+        StatusMessage = $"Deleted tag {tag.Name}.";
+    }
+
+    [RelayCommand]
+    private void TagAllShown() => SetShownMembership(true);
+
+    [RelayCommand]
+    private void UntagAllShown() => SetShownMembership(false);
+
+    private void SetShownMembership(bool member)
+    {
+        if (SelectedProjectTag is not { } tag) return;
+        var names = tag.ObjectNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in TagUnitRows)
+        {
+            row.SetMember(member);
+            if (member) names.Add(row.Name); else names.Remove(row.Name);
+        }
+        tag.ObjectNames = names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        TagsChanged();
+        if (TagShowMembersOnly) ApplyTagUnitFilter();
+        StatusMessage = $"{tag.Name} is now on {tag.ObjectNames.Count} unit(s).";
+    }
     public bool CanRunBuild => !IsBuilding && _warnoPaths is not null;
     public string CompatibilityBadge => Project.RequiresRuntimeLoader || (_warnoPaths!=null && _runtimeLoader.IsInstalled(_warnoPaths))
         ? "Single-Player (WarnoModLoader)"
@@ -365,6 +1106,8 @@ public sealed partial class StudioViewModel : ObservableObject
         foreach (var ov in project.Data.NdfOverrides) NdfOverrides.Add(ov);
         foreach (var ml in project.Data.ManualLists) ManualLists.Add(ml);
         foreach (var add in project.Data.AdditiveOperations) AdditiveOperations.Add(add);
+        foreach (var tag in project.Data.Tags) ProjectTags.Add(tag);
+        _selectedProjectTag = ProjectTags.FirstOrDefault();
         foreach (var sc in project.Scenarios.Entries) Scenarios.Add(sc);
         foreach (var g in project.AiLogic.Graphs) AiGraphs.Add(g);
 
@@ -377,6 +1120,9 @@ public sealed partial class StudioViewModel : ObservableObject
         RefreshSelectedGraphNodes();
         ApplyNodeCatalogFilter();
         RefreshLoaderStatus();
+        _ = LoadRuleCatalogAsync(NewRuleNdfPath);
+        WatchEmptyStates();
+        _selectedAdditiveKindOption = AdditiveKindOptions.FirstOrDefault(o => o.Kind == NewAdditiveKind);
 
         _currentPlan = _buildPlanner.Plan(Project);
         Observe(SourceEntries);
@@ -418,7 +1164,7 @@ public sealed partial class StudioViewModel : ObservableObject
         }
     }
 
-    partial void OnIsAdvancedNdfModeChanged(bool value) => OnPropertyChanged(nameof(IsSimpleDataMode));
+    partial void OnIsAdvancedNdfModeChanged(bool value) => RaiseDataModeState();
 
     partial void OnAiLogicEnabledChanged(bool value)
     {
@@ -551,10 +1297,16 @@ public sealed partial class StudioViewModel : ObservableObject
     {
         SelectedObjectProperties.Clear();
         SelectedUnitPortrait = null;
+        _allEditRows = [];
+        PropertyEditRows.Clear();
+        RaiseNdfBrowserState();
         if (value is null) return;
 
         NewOverrideObject = value.Name;
+        NewAdditiveTarget = value.Name;
         FlattenProperties(value.Name, value, string.Empty, SelectedObjectProperties);
+        PropertySearch = "";
+        _ = BuildEditRowsAsync(value);
 
         if (_warnoPaths is not null)
         {
@@ -722,24 +1474,43 @@ public sealed partial class StudioViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(NewRuleProperty))
         {
-            StatusMessage = "Enter a Property Name (for example MaxPhysicalDamages).";
+            StatusMessage = "Pick a property to change.";
+            return;
+        }
+        if (SelectedFilterKind is { Kind: not RuleCatalog.AllKind } && string.IsNullOrWhiteSpace(NewRuleFilter))
+        {
+            StatusMessage = $"Pick a {SelectedFilterKind.Display.ToLowerInvariant()} to target, or choose 'All objects in the file'.";
             return;
         }
 
-        if (!double.TryParse(NewRuleValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericVal) || !double.IsFinite(numericVal))
+        string? setValue = null;
+        double numericVal = 0;
+        if (IsChoiceRuleValue)
+        {
+            if (string.IsNullOrWhiteSpace(NewRuleSetValue))
+            {
+                StatusMessage = "Pick the value to set.";
+                return;
+            }
+            setValue = NewRuleSetValue;
+            NewRuleOperation = RuleOperation.Set;
+        }
+        else if (!double.TryParse(NewRuleValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out numericVal) || !double.IsFinite(numericVal))
         {
             StatusMessage = "Rule Value must be a valid number.";
             return;
         }
+        var valueLabel = setValue ?? numericVal.ToString(CultureInfo.InvariantCulture);
 
         if (_editingRule is not null)
         {
-            _editingRule.Name = string.IsNullOrWhiteSpace(NewRuleName) ? $"{NewRuleProperty} ({NewRuleOperation} {numericVal})" : NewRuleName.Trim();
+            _editingRule.Name = string.IsNullOrWhiteSpace(NewRuleName) ? $"{NewRuleProperty} ({NewRuleOperation} {valueLabel})" : NewRuleName.Trim();
             _editingRule.RelativeNdfPath = NewRuleNdfPath.Trim();
             _editingRule.TargetFilter = NewRuleFilter.Trim();
             _editingRule.PropertyPath = NewRuleProperty.Trim();
             _editingRule.Operation = NewRuleOperation;
             _editingRule.Value = numericVal;
+            _editingRule.SetValue = setValue;
 
             var idx = SimpleRules.IndexOf(_editingRule);
             if (idx >= 0) SimpleRules[idx] = _editingRule;
@@ -751,12 +1522,13 @@ public sealed partial class StudioViewModel : ObservableObject
 
         var rule = new BalanceRule
         {
-            Name = string.IsNullOrWhiteSpace(NewRuleName) ? $"{NewRuleProperty} ({NewRuleOperation} {numericVal})" : NewRuleName.Trim(),
+            Name = string.IsNullOrWhiteSpace(NewRuleName) ? $"{NewRuleProperty} ({NewRuleOperation} {valueLabel})" : NewRuleName.Trim(),
             RelativeNdfPath = NewRuleNdfPath.Trim(),
             TargetFilter = NewRuleFilter.Trim(),
             PropertyPath = NewRuleProperty.Trim(),
             Operation = NewRuleOperation,
             Value = numericVal,
+            SetValue = setValue,
             Enabled = true
         };
 
@@ -772,11 +1544,14 @@ public sealed partial class StudioViewModel : ObservableObject
         if (rule is null) return;
         _editingRule = rule;
         NewRuleName = rule.Name;
+        NewRuleSetValue = rule.SetValue;
         NewRuleNdfPath = WarnoRulePresets.Canonical(rule.RelativeNdfPath);
         NewRuleFilter = rule.TargetFilter;
         NewRuleProperty = rule.PropertyPath;
         NewRuleOperation = rule.Operation;
         NewRuleValueText = rule.Value.ToString(CultureInfo.InvariantCulture);
+        NewRuleSetValue = rule.SetValue;
+        if (RuleCatalog is not null) SyncRuleEditorFromText();
         StatusMessage = $"Editing '{rule.Name}' — modify fields above and click '+ Add / Save Rule'.";
     }
 
@@ -903,6 +1678,7 @@ public sealed partial class StudioViewModel : ObservableObject
         Project.Data.AdditiveOperations.Add(op);
         AdditiveOperations.Add(op);
         RefreshPlan();
+        RefreshOpenFileChanges();
         StatusMessage = $"Added additive operation ({op.Kind}) targeting '{target}'.";
     }
 
@@ -913,6 +1689,7 @@ public sealed partial class StudioViewModel : ObservableObject
         Project.Data.AdditiveOperations.Remove(op);
         AdditiveOperations.Remove(op);
         RefreshPlan();
+        RefreshOpenFileChanges();
     }
 
     [RelayCommand]
@@ -931,11 +1708,14 @@ public sealed partial class StudioViewModel : ObservableObject
     {
         if (preset is null) return;
         NewRuleName = preset.Name;
+        NewRuleSetValue = preset.SetValue;
         NewRuleNdfPath = preset.RelativeNdfPath;
         NewRuleFilter = preset.TargetFilter;
         NewRuleProperty = preset.PropertyPath;
         NewRuleOperation = preset.Operation;
         NewRuleValueText = preset.Value.ToString(CultureInfo.InvariantCulture);
+        NewRuleSetValue = preset.SetValue;
+        if (RuleCatalog is not null) SyncRuleEditorFromText();
         StatusMessage = $"Loaded preset '{preset.Name}' into the editor — adjust values or click '+ Add Rule'.";
     }
 
@@ -1004,8 +1784,10 @@ public sealed partial class StudioViewModel : ObservableObject
 
         _loadedNdfDocument=null;
         SelectedNdfObject=null;
+        RaiseNdfBrowserState();
         var path = SelectedNdfFile.Trim();
         NdfBrowserStatus = $"Loading {Path.GetFileName(path)} from WARNO base.zip...";
+        IsNdfFileLoading = true;
         FilteredNdfObjects.Clear();
         SelectedObjectProperties.Clear();
 
@@ -1019,13 +1801,14 @@ public sealed partial class StudioViewModel : ObservableObject
 
             if(path!=SelectedNdfFile.Trim()) return;
             OpenOrActivateTab(path, Path.GetFileName(path), doc, isLocalFile: false);
-            NdfBrowserStatus = $"Loaded {doc.Objects.Count} objects from {Path.GetFileName(path)} ({OpenNdfTabs.Count} tab(s) open).";
+            NdfBrowserStatus = $"{doc.Objects.Count(o => o.Name.Length > 0 && !o.IsAlias)} objects in {Path.GetFileName(path)}. Pick one to see and change its values.";
             StatusMessage = NdfBrowserStatus;
         }
         catch (Exception ex)
         {
             NdfBrowserStatus = $"Could not load NDF file: {ex.Message}";
         }
+        finally { IsNdfFileLoading = false; }
     }
 
     [RelayCommand]
@@ -1079,7 +1862,12 @@ public sealed partial class StudioViewModel : ObservableObject
         _loadedNdfDocument = tab.Document;
         SelectedNdfObject = null;
         ApplyNdfObjectFilter();
-        NdfBrowserStatus = $"Active tab: {tab.Title} ({tab.Document.Objects.Count} objects).";
+        NdfBrowserStatus = $"{tab.Document.Objects.Count(o => o.Name.Length > 0 && !o.IsAlias)} objects in {tab.Title}. Pick one to see and change its values.";
+        _fileToOpen = tab.RelativePath;
+        OnPropertyChanged(nameof(FileToOpen));
+        RaiseNdfBrowserState();
+        RefreshOpenFileChanges();
+        _ = GetRuleCatalogAsync(tab.RelativePath);
     }
 
     [RelayCommand]
@@ -1100,6 +1888,8 @@ public sealed partial class StudioViewModel : ObservableObject
                 SelectedNdfObject = null;
                 FilteredNdfObjects.Clear();
                 SelectedObjectProperties.Clear();
+                RaiseNdfBrowserState();
+                RefreshOpenFileChanges();
             }
         }
     }
@@ -1136,6 +1926,7 @@ public sealed partial class StudioViewModel : ObservableObject
         Project.Data.NdfOverrides.Add(ov);
         NdfOverrides.Add(ov);
         RefreshPlan();
+        RefreshOpenFileChanges();
         StatusMessage = $"Added override for {ov.ObjectName}.{ov.PropertyPath}.";
     }
 
@@ -1146,6 +1937,7 @@ public sealed partial class StudioViewModel : ObservableObject
         Project.Data.NdfOverrides.Remove(ov);
         NdfOverrides.Remove(ov);
         RefreshPlan();
+        RefreshOpenFileChanges();
     }
 
     // --- Layer 3: Scenarios ---
@@ -1505,7 +2297,7 @@ public sealed partial class StudioViewModel : ObservableObject
         SelectedRuntimeGraph = graph;
         RefreshPlan();
         CanvasRevision++;
-        StatusMessage = $"Easy Builder created '{graph.Name}'.";
+        StatusMessage = $"Added runtime rule '{graph.Name}'.";
     }
 
     [RelayCommand]

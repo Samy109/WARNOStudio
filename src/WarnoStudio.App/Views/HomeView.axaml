@@ -3,158 +3,124 @@
              xmlns:vm="using:WarnoStudio.App.ViewModels"
              xmlns:models="using:WarnoStudio.Core.Models"
              xmlns:warno="using:WarnoStudio.Warno"
+             xmlns:svc="using:WarnoStudio.App.Services"
              x:Class="WarnoStudio.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
-  <Grid RowDefinitions="Auto,*" Margin="28">
-    <!-- Top Header -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,24">
-      <StackPanel Spacing="4">
-        <TextBlock Text="WARNO STUDIO"
-                   FontSize="12"
-                   FontWeight="Bold"
-                   Foreground="{StaticResource StudioAccentBrush}" />
-        <TextBlock Text="Mod Library &amp; Workspace"
-                   FontSize="26"
-                   FontWeight="Bold" />
-        <TextBlock Text="One unified project per mod — base sources, units &amp; balance, maps, AI logic, and build."
-                   Foreground="{StaticResource StudioTextMutedBrush}"
-                   FontSize="13" />
+  <Grid RowDefinitions="Auto,*" Margin="40,32,40,28">
+
+    <!-- Header -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,32,Auto" Margin="0,0,0,28">
+      <StackPanel Spacing="6" VerticalAlignment="Center">
+        <TextBlock Classes="overline" Text="WARNO STUDIO" Foreground="{StaticResource StudioAccentBrush}" />
+        <TextBlock Classes="h1" FontSize="28" Text="Your mods" />
+        <TextBlock Classes="lead" Text="Each project becomes one WARNO mod: combine mods, change units, make scenarios, then build." />
       </StackPanel>
 
-      <Border Grid.Column="1" Classes="card" VerticalAlignment="Center" Padding="14,10">
-        <StackPanel Spacing="8">
-          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-            <StackPanel Spacing="2">
-              <TextBlock Text="{Binding WarnoStatusTitle}" FontWeight="SemiBold" FontSize="13" />
-              <TextBlock Text="{Binding WarnoPathSummary}"
-                         Foreground="{StaticResource StudioTextMutedBrush}"
-                         FontSize="11"
-                         MaxWidth="360"
-                         TextTrimming="CharacterEllipsis" />
+      <Border Grid.Column="2" Classes="card" Padding="18,14" VerticalAlignment="Center">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,12,Auto">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding WarnoStatusTitle}" FontWeight="SemiBold" FontSize="14" />
+              <TextBlock Classes="hint" Text="{Binding WarnoPathSummary}" MaxWidth="340" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding WarnoPathSummary}" />
             </StackPanel>
-            <Button Content="Auto-Detect" Command="{Binding RefreshEnvironmentCommand}" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBox Text="{Binding ManualWarnoPath}" Width="290" Watermark="Custom WARNO folder (with WARNO.exe)..." FontSize="11" />
-            <Button Content="Set Folder" Command="{Binding SetManualWarnoFolderCommand}" FontSize="11" />
-          </StackPanel>
+            <Button Grid.Column="2" Classes="small" Content="Detect again" Command="{Binding RefreshEnvironmentCommand}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,8,Auto">
+            <TextBox Text="{Binding ManualWarnoPath}" Watermark="Or paste the WARNO folder (with WARNO.exe)…" MinWidth="300" />
+            <Button Grid.Column="2" Classes="small" Content="Use folder" Command="{Binding SetManualWarnoFolderCommand}" />
+          </Grid>
         </StackPanel>
       </Border>
     </Grid>
 
-    <!-- Main Two-Column Body -->
-    <Grid Grid.Row="1" ColumnDefinitions="1.3*,20,1*">
-      <!-- Left: Your Mod Projects -->
+    <Grid Grid.Row="1" ColumnDefinitions="1.35*,24,1*">
+      <!-- Projects -->
       <Border Grid.Column="0" Classes="card">
-        <Grid RowDefinitions="Auto,Auto,*">
-          <StackPanel Grid.Row="0" Spacing="10" Margin="0,0,0,14">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Grid.Column="0">
-                <TextBlock Text="Your Mod Projects" FontSize="17" FontWeight="SemiBold" />
-                <TextBlock Text="Each project compiles into a single WARNO mod."
-                           Foreground="{StaticResource StudioTextMutedBrush}"
-                           FontSize="12" />
-              </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Content="Quick Combine" Command="{Binding QuickCombineCommand}" />
-                <Button Classes="primary" Content="+ New Mod Project" Command="{Binding NewModProjectCommand}" />
-              </StackPanel>
-            </Grid>
-            <WrapPanel Orientation="Horizontal">
-              <Button Content="Check Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding FindOutdatedModpacksCommand}" />
-              <Button Content="Update Outdated" FontSize="12" Padding="10,5" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding UpdateOutdatedModpacksCommand}" />
-              <Button Content="Import Legacy" FontSize="12" Padding="10,5" Margin="0,0,6,6" ToolTip.Tip="Import combined mods from WARNOUltiMod / UltiAI MODerator" Command="{Binding ImportLegacyCombinedModsCommand}" />
-              <Button Content="Import" FontSize="12" Padding="10,5" Margin="0,0,6,6" Command="{Binding ImportProjectCommand}" />
-            </WrapPanel>
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <TextBlock Classes="h2" Text="Projects" />
+              <TextBlock Classes="hint" Text="Open one to edit it, or start a new one." />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Button Content="Quick combine" ToolTip.Tip="Combine installed mods into a new project in one step" Command="{Binding QuickCombineCommand}" />
+              <Button Classes="primary" Content="New project" Command="{Binding NewModProjectCommand}" />
+            </StackPanel>
+          </Grid>
+
+          <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button Classes="subtle small" Content="Check for outdated mods" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding FindOutdatedModpacksCommand}" />
+            <Button Classes="subtle small" Content="Update outdated" Margin="0,0,6,6" IsEnabled="{Binding !IsLibraryBusy}" Command="{Binding UpdateOutdatedModpacksCommand}" />
+            <Button Classes="subtle small" Content="Import from UltiMod" Margin="0,0,6,6" ToolTip.Tip="Import combined mods made with WARNOUltiMod / UltiAI MODerator" Command="{Binding ImportLegacyCombinedModsCommand}" />
+            <Button Classes="subtle small" Content="Import project file" Margin="0,0,6,6" Command="{Binding ImportProjectCommand}" />
+          </WrapPanel>
+
+          <StackPanel Grid.Row="2" Spacing="8" Margin="0,0,0,12">
+            <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsLibraryBusy}" Foreground="{StaticResource StudioAccentBrush}" />
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding UpdateProgress}" Height="8" IsVisible="{Binding UpdateProgressKnown}" Foreground="{StaticResource StudioAccentBrush}" />
+            <Border Classes="row" Padding="14,10" IsVisible="{Binding LibraryNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Text="{Binding LibraryNotice}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource StudioTextSecondaryBrush}" />
+            </Border>
           </StackPanel>
 
-          <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,12">
-            <Separator Background="{StaticResource StudioBorderBrush}" />
-            <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsLibraryBusy}"
-                         Foreground="{StaticResource StudioAccentBrush}" />
-            <ProgressBar Minimum="0" Maximum="1" Value="{Binding UpdateProgress}" Height="6"
-                         IsVisible="{Binding UpdateProgressKnown}"
-                         Foreground="{StaticResource StudioAccentBrush}" />
-            <TextBlock Text="{Binding LibraryNotice}"
-                       IsVisible="{Binding LibraryNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                       Foreground="{StaticResource StudioAccentBrush}"
-                       FontSize="12" />
-          </StackPanel>
-
-          <ScrollViewer Grid.Row="2">
-            <ItemsControl ItemsSource="{Binding Projects}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:ModProject">
-                  <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                          BorderBrush="{StaticResource StudioBorderBrush}"
-                          BorderThickness="1"
-                          CornerRadius="8"
-                          Padding="14,12"
-                          Margin="0,0,0,10">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding Description}"
-                                   Foreground="{StaticResource StudioTextMutedBrush}"
-                                   FontSize="12" />
-                      </StackPanel>
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Button Classes="primary"
-                                Content="Open Studio"
-                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenExistingProjectCommand}"
-                                CommandParameter="{Binding}" />
-                        <Button Content="Export"
-                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ExportProjectCommand}"
-                                CommandParameter="{Binding}" />
-                        <Button Content="Clean Built"
-                                ToolTip.Tip="Remove built mod from WARNO\Mods, Saved Games, and ActivatedMods"
-                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteBuiltModCommand}"
-                                CommandParameter="{Binding}" />
-                        <Button Content="Delete"
-                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteProjectCommand}"
-                                CommandParameter="{Binding}" />
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+          <Panel Grid.Row="3">
+            <Border Classes="empty" VerticalAlignment="Top" IsVisible="{Binding HasNoProjects}">
+              <StackPanel Spacing="4">
+                <TextBlock Text="No projects yet" FontWeight="SemiBold" />
+                <TextBlock Classes="hint" Text="Press New project to start one, or Quick combine to merge installed mods straight away." />
+              </StackPanel>
+            </Border>
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding Projects}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:ModProject">
+                    <Border Classes="row" Margin="0,0,0,10" Padding="18,14">
+                      <Grid ColumnDefinitions="*,16,Auto">
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="hint" Text="{Binding Description}" TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                          <TextBlock Classes="hint" FontSize="11" Text="{Binding UpdatedUtc, StringFormat='Changed {0:d MMM yyyy, HH:mm}'}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <Button Classes="primary" Content="Open"
+                                  Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenExistingProjectCommand}" CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="Export" ToolTip.Tip="Save this project to a file to share it"
+                                  Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ExportProjectCommand}" CommandParameter="{Binding}" />
+                          <Button Classes="small subtle" Content="Remove build" ToolTip.Tip="Remove the built mod from WARNO\Mods and Saved Games and deactivate it. The project stays."
+                                  Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteBuiltModCommand}" CommandParameter="{Binding}" />
+                          <Button Classes="small subtle danger" Content="Delete"
+                                  Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).DeleteProjectCommand}" CommandParameter="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Panel>
         </Grid>
       </Border>
 
-      <!-- Right: Installed WARNO Mods -->
+      <!-- Installed mods -->
       <Border Grid.Column="2" Classes="card">
         <Grid RowDefinitions="Auto,Auto,*">
-          <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="Installed WARNO Mods" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Text="Detected from Steam Workshop and WARNO\Mods — ready to layer in any project."
-                       Foreground="{StaticResource StudioTextMutedBrush}"
-                       FontSize="12" />
+          <StackPanel Spacing="4" Margin="0,0,0,14">
+            <TextBlock Classes="h2" Text="Installed mods" />
+            <TextBlock Classes="hint" Text="Found in the Steam Workshop and WARNO\Mods. Any of them can go into a project." />
           </StackPanel>
-
-          <Separator Grid.Row="1" Margin="0,0,0,12" Background="{StaticResource StudioBorderBrush}" />
-
+          <TextBox Grid.Row="1" Text="{Binding InstalledModSearch}" Watermark="Search installed mods…" Margin="0,0,0,12" />
           <ScrollViewer Grid.Row="2">
-            <ItemsControl ItemsSource="{Binding InstalledMods}">
+            <ItemsControl ItemsSource="{Binding FilteredInstalledMods}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="warno:InstalledMod">
-                  <Border Background="{StaticResource StudioSurfaceAltBrush}"
-                          BorderBrush="{StaticResource StudioBorderBrush}"
-                          BorderThickness="1"
-                          CornerRadius="8"
-                          Padding="12,10"
-                          Margin="0,0,0,8">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
-                        <TextBlock Text="{Binding RootPath}"
-                                   Foreground="{StaticResource StudioTextMutedBrush}"
-                                   FontSize="11"
-                                   TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                      <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Kind}" FontSize="11" Foreground="{StaticResource StudioAccentBrush}" />
+                  <Border Classes="row" Margin="0,0,0,8" Padding="14,10">
+                    <Grid ColumnDefinitions="*,10,Auto">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                 ToolTip.Tip="{Binding RootPath}" />
+                      <Border Grid.Column="2" Classes="pill" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Kind, Converter={x:Static svc:DisplayName.Instance}}" Foreground="{StaticResource StudioTextSecondaryBrush}" />
                       </Border>
                     </Grid>
                   </Border>

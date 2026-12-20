@@ -8,6 +8,75 @@ namespace WarnoStudio.Tests;
 /// <summary>Covers the v1.1.0 review follow-ups: merge safety, reference checks and multi-field rule hits.</summary>
 public sealed class MergeSafetyTests
 {
+    private const string CatalogUnits = """
+        export Descriptor_Unit_Tank_A is TEntityDescriptor
+        (
+            ModulesDescriptors =
+            [
+                TTagsModuleDescriptor( TagSet = ["AllUnits", "Char"] ),
+                TProductionModuleDescriptor( FactoryType = Factory/Tanks ),
+                TDamageModuleDescriptor( MaxPhysicalDamages = 10 KillWhenDamagesReachMax = True ),
+                TUnitUIModuleDescriptor( UnitRole = 'armor' SpeedBonus = 1.5 )
+            ]
+        )
+        export Descriptor_Unit_Inf_B is TEntityDescriptor
+        (
+            ModulesDescriptors =
+            [
+                TTagsModuleDescriptor( TagSet = ["AllUnits", "Infanterie"] ),
+                TProductionModuleDescriptor( FactoryType = Factory/Infantry ),
+                TDamageModuleDescriptor( MaxPhysicalDamages = 6 KillWhenDamagesReachMax = False ),
+                TUnitUIModuleDescriptor( UnitRole = 'infantry' SpeedBonus = 1 )
+            ]
+        )
+        """;
+
+    [Fact]
+    public void RuleCatalog_ListsFiltersAndTypedProperties()
+    {
+        var catalog = RuleCatalog.Build([CatalogUnits]);
+
+        Assert.Equal(["Infantry", "Tanks"], catalog.Factories.Select(f => f.Value));
+        Assert.Equal("Factory:Tanks", catalog.Factories.Single(f => f.Value == "Tanks").FilterText);
+        Assert.Contains(catalog.Tags, t => t.Value == "Char" && t.Count == 1);
+        Assert.Equal(2, catalog.Tags.Single(t => t.Value == "AllUnits").Count);
+        Assert.Equal(2, catalog.Objects.Count);
+
+        var hp = catalog.Properties.Single(p => p.Name == "MaxPhysicalDamages");
+        Assert.Equal(RuleValueKind.Number, hp.Kind);
+        Assert.True(hp.WholeNumbers);
+        Assert.Equal(6m, hp.Min);
+        Assert.Equal(10m, hp.Max);
+        Assert.False(catalog.Properties.Single(p => p.Name == "SpeedBonus").WholeNumbers);
+        Assert.Equal(RuleValueKind.Boolean, catalog.Properties.Single(p => p.Name == "KillWhenDamagesReachMax").Kind);
+        var role = catalog.Properties.Single(p => p.Name == "UnitRole");
+        Assert.Equal(RuleValueKind.Choice, role.Kind);
+        Assert.Equal(["'armor'", "'infantry'"], role.Values);
+        Assert.DoesNotContain(catalog.Properties, p => p.Name == "TagSet" || p.Name == "ModulesDescriptors");
+    }
+
+    [Fact]
+    public void BalanceRule_SetsTrueFalseAndChoiceValues()
+    {
+        var setBool = new BalanceRule { Name = "b", RelativeNdfPath = "x.ndf", TargetFilter = "Factory:Tanks",
+            PropertyPath = "KillWhenDamagesReachMax", Operation = RuleOperation.Set, SetValue = "False" };
+        var result = NdfPatcher.ApplyRule(CatalogUnits, setBool);
+        Assert.Single(result.Edits);
+        Assert.Contains("MaxPhysicalDamages = 10 KillWhenDamagesReachMax = False", result.PatchedText);
+
+        var setRole = new BalanceRule { Name = "r", RelativeNdfPath = "x.ndf", TargetFilter = "",
+            PropertyPath = "UnitRole", Operation = RuleOperation.Set, SetValue = "'armor'" };
+        var roles = NdfPatcher.ApplyRule(CatalogUnits, setRole);
+        Assert.Single(roles.Edits);   // the tank already is 'armor'
+        Assert.DoesNotContain("'infantry'", roles.PatchedText);
+
+        var number = new BalanceRule { Name = "n", RelativeNdfPath = "x.ndf", TargetFilter = "Factory:Infantry",
+            PropertyPath = "MaxPhysicalDamages", Operation = RuleOperation.PercentChange, Value = 50 };
+        Assert.Contains("MaxPhysicalDamages = 9 ", NdfPatcher.ApplyRule(CatalogUnits, number).PatchedText);
+        Assert.Equal("False", setBool.ValueText);
+        Assert.Equal("50", number.ValueText);
+    }
+
     [Fact]
     public void GeneratedConfigIni_TakesGameplayIdentityFromSourceMods()
     {
@@ -284,5 +353,41 @@ public sealed class MergeSafetyTests
         var tags = modules.Items.OfType<NdfObjectValue>().Single(m => m.Object.TypeName == "TTagsModuleDescriptor");
         return Assert.IsType<NdfListValue>(tags.Object.FindProperty("TagSet")!.Value).Items
             .OfType<NdfPrimitiveValue>().Select(p => p.Raw).ToList();
+    }
+    [Fact]
+    public void ProjectTagsAreWrittenIntoTagSetOnlyForChosenUnitsAndNeverTwice()
+    {
+        const string text = """
+            Descriptor_Unit_A is TEntityDescriptor
+            (
+                ModulesDescriptors = [
+                    TTagsModuleDescriptor( TagSet = ["AllUnits", "Char"] ),
+                ]
+            )
+            Descriptor_Unit_B is TEntityDescriptor
+            (
+                ModulesDescriptors = [
+                    TTagsModuleDescriptor( TagSet = ["AllUnits", "HeavyTank"] ),
+                ]
+            )
+            Descriptor_Unit_C is TEntityDescriptor
+            (
+                ModulesDescriptors = [
+                    TTagsModuleDescriptor( TagSet = ["AllUnits"] ),
+                ]
+            )
+            """;
+        var tag = new ProjectTag { Name = "HeavyTank", ObjectNames = ["Descriptor_Unit_A", "Descriptor_Unit_B"] };
+        var result = NdfPatcher.ApplyTags(text, [tag], "GameData/Generated/Gameplay/Gfx/UniteDescriptor.ndf");
+
+        Assert.Single(result.Edits);
+        Assert.Contains("TagSet = [\"AllUnits\", \"Char\", \"HeavyTank\"]", result.PatchedText);
+        Assert.Contains("TagSet = [\"AllUnits\", \"HeavyTank\"]", result.PatchedText);
+        Assert.Contains("TagSet = [\"AllUnits\"]", result.PatchedText);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(result.PatchedText, "HeavyTank").Count - 1);
+        Assert.NotNull(NdfParser.Parse(result.PatchedText));
+
+        tag.Enabled = false;
+        Assert.Empty(NdfPatcher.ApplyTags(text, [tag], "x.ndf").Edits);
     }
 }

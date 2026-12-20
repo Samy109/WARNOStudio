@@ -60,6 +60,23 @@ public sealed partial class HomeViewModel : ObservableObject
 
     public ObservableCollection<ModProject> Projects { get; } = [];
     public ObservableCollection<InstalledMod> InstalledMods { get; } = [];
+    public ObservableCollection<InstalledMod> FilteredInstalledMods { get; } = [];
+
+    [ObservableProperty]
+    private string _installedModSearch = string.Empty;
+
+    public bool HasNoProjects => Projects.Count == 0;
+
+    partial void OnInstalledModSearchChanged(string value) => RefilterInstalledMods();
+
+    private void RefilterInstalledMods()
+    {
+        FilteredInstalledMods.Clear();
+        var query = InstalledModSearch.Trim();
+        foreach (var mod in InstalledMods)
+            if (query.Length == 0 || mod.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                FilteredInstalledMods.Add(mod);
+    }
 
     public HomeViewModel(
         ProjectStore projectStore,
@@ -73,6 +90,8 @@ public sealed partial class HomeViewModel : ObservableObject
         _scanner = scanner;
         _dialogs = dialogs;
         _openProject = openProject;
+        InstalledMods.CollectionChanged += (_, _) => RefilterInstalledMods();
+        Projects.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoProjects));
 
         RefreshEnvironment();
         ReloadProjects();
@@ -102,7 +121,7 @@ public sealed partial class HomeViewModel : ObservableObject
         }
 
         IsWarnoDetected = true;
-        WarnoStatusTitle = "WARNO Detected";
+        WarnoStatusTitle = "WARNO found";
         WarnoPathSummary = DetectedPaths.WarnoRoot;
         ManualWarnoPath = DetectedPaths.WarnoRoot;
 
@@ -120,7 +139,7 @@ public sealed partial class HomeViewModel : ObservableObject
         {
             DetectedPaths = _locator.FromWarnoRoot(ManualWarnoPath);
             IsWarnoDetected = true;
-            WarnoStatusTitle = "WARNO Set Manually";
+            WarnoStatusTitle = "WARNO folder set";
             WarnoPathSummary = DetectedPaths.WarnoRoot;
             InstalledMods.Clear();
             foreach (var mod in _scanner.Scan(DetectedPaths))
