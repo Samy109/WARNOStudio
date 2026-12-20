@@ -56,6 +56,29 @@ public sealed class MergePlannerService
         var fileMap = new Dictionary<string, List<(string ModName, string FullPath, SourceModKind Kind)>>(
             StringComparer.OrdinalIgnoreCase);
 
+        // Compiled mods ship whole copies of the game's text files; like the build, only what differs from the current
+        // game counts, and an outdated mod's files are first reduced to its own changes.
+        var gameBaseZip = Path.Combine(paths.WarnoRoot, "Mods", "ModData", "base.zip");
+        var rebaseDir = Path.Combine(Path.GetTempPath(), "WarnoStudio-plan-" + Guid.NewGuid().ToString("N"));
+        var textChanges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // compiled mods' changed text files
+        using var gameZip = File.Exists(gameBaseZip) ? System.IO.Compression.ZipFile.OpenRead(gameBaseZip) : null;
+        var gameEntries = new Dictionary<string, System.IO.Compression.ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        if (gameZip is not null)
+            foreach (var e in gameZip.Entries)
+                if (!string.IsNullOrEmpty(e.Name)) gameEntries.TryAdd(e.FullName.Replace('\\', '/').TrimStart('/'), e);
+        byte[] GameBytes(string relPath, string _)
+        {
+            if (!gameEntries.TryGetValue(relPath, out var entry)) return [];
+            using var es = entry.Open();
+            using var ms = new MemoryStream();
+            es.CopyTo(ms);
+            return ms.ToArray();
+        }
+        var decisions = new List<FileMergeDecision>();
+        var conflicts = 0;
+        var threeWayMerges = 0;
+        try
+        {
         foreach (var src in activeSources)
         {
             ct.ThrowIfCancellationRequested();
@@ -67,7 +90,7 @@ public sealed class MergePlannerService
 
             if (installedRevision is not null && src.ModGenVersion is not null && src.ModGenVersion != installedRevision)
             {
-                notes.Add($"Note: '{src.ModName}' targets WARNO revision {src.ModGenVersion} (installed: {installedRevision}).");
+                notes.Add($"Note: '{src.ModName}' was made for WARNO {src.ModGenVersion} (installed: {installedRevision}); only its own changes are listed, carried onto the current game.");
             }
 
             var generated = Path.Combine(paths.SavedModsRoot, src.ModName);
@@ -86,8 +109,30 @@ public sealed class MergePlannerService
             else
             {
                 var payloadRoot = useGenerated ? generated : src.LocalPath;
+                var textFromDeltas = src.Kind != SourceModKind.EditableLocal && gameZip is not null;
+                if (textFromDeltas)
+                {
+                    var deltas = _deltaAnalyzer.Analyze(src.LocalPath, ct, gameBaseZip, reportDeletions: false);
+                    try
+                    {
+                        deltas = ModBuilderService.RebaseOutdatedCompiledDeltas(src, deltas, paths, installedRevision, GameBytes,
+                            Path.Combine(rebaseDir, Guid.NewGuid().ToString("N")),
+                            line => { if (line.Contains("carried ") || line.Contains("already match")) notes.Add($"'{src.ModName}': {line.Trim()}"); });
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FileNotFoundException)
+                    {
+                        notes.Add($"Warning: '{src.ModName}': {ex.Message}");
+                    }
+                    foreach (var delta in deltas)
+                        if (delta.FullPath is not null)
+                        {
+                            AddCandidate(fileMap, delta.RelativePath, src.ModName, delta.FullPath, src.Kind);
+                            textChanges.Add(delta.FullPath);
+                        }
+                }
                 foreach (var folder in RuntimeFolders)
                 {
+                    if (textFromDeltas && folder is "GameData" or "CommonData") continue;
                     var dir = Path.Combine(payloadRoot, folder);
                     if (!Directory.Exists(dir)) continue;
 
@@ -101,9 +146,6 @@ public sealed class MergePlannerService
             }
         }
 
-        var decisions = new List<FileMergeDecision>();
-        var conflicts = 0;
-        var threeWayMerges = 0;
 
         foreach (var (relPath, candidates) in fileMap.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
@@ -145,9 +187,9 @@ public sealed class MergePlannerService
                 continue;
             }
 
-            // If all candidates are editable NDF source files, we can 3-way property-merge them!
+            // NDF source changes, editable or a compiled mod's, are 3-way property-merged by the build.
             if (relPath.EndsWith(".ndf", StringComparison.OrdinalIgnoreCase) &&
-                candidates.All(c => c.Kind == SourceModKind.EditableLocal))
+                candidates.All(c => c.Kind == SourceModKind.EditableLocal || textChanges.Contains(c.FullPath)))
             {
                 threeWayMerges++;
                 decisions.Add(new FileMergeDecision(
@@ -166,6 +208,12 @@ public sealed class MergePlannerService
                 winner.ModName,
                 modNames,
                 $"Priority conflict — {winner.ModName} overrides {string.Join(", ", modNames.Skip(1))}"));
+        }
+
+        }
+        finally
+        {
+            if (Directory.Exists(rebaseDir)) Directory.Delete(rebaseDir, recursive: true);
         }
 
         return new MergePlanReport(

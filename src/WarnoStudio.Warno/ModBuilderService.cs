@@ -540,6 +540,9 @@ public sealed class ModBuilderService
             var root = ResolveCompiledPayloadRoot(paths, src);
             var ini = root is null ? null : Path.Combine(root, "Config.ini");
             if (ini is null || !File.Exists(ini)) continue;
+            // [Config] values are per-revision hashes of game databases: an outdated mod's would be wrong for this game.
+            var installed = MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
+            var outdated = installed is not null && CurrentModGenVersion(paths, src) is int rev && rev != installed;
             var section = "";
             foreach (var raw in File.ReadAllLines(ini))
             {
@@ -554,7 +557,7 @@ public sealed class ModBuilderService
                         foreach (var t in Value(line).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                             if (!tags.Contains(t, StringComparer.OrdinalIgnoreCase)) tags.Add(t);
                 }
-                else if (section.Equals("Config", StringComparison.OrdinalIgnoreCase) && !config.Any(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                else if (!outdated && section.Equals("Config", StringComparison.OrdinalIgnoreCase) && !config.Any(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
                     config.Add(new(key, Value(line)));
             }
         }
@@ -1219,16 +1222,21 @@ public sealed class ModBuilderService
         var excludeDir = Path.Combine(modSourceDir, "warnostudio-exclude");
         if (Directory.Exists(excludeDir)) Directory.Delete(excludeDir, recursive: true);
         Directory.CreateDirectory(excludeDir);
-        var cookerArgs = new List<string> { "-e", "ProgDir:/CoreCatalog.cat" };
-        for (var i = 0; i < artSources.Count; i++)
+        var catalogs = new List<byte[]>();
+        foreach (var src in artSources)
         {
-            var catalog = Path.Combine(artSources[i].LocalPath!, "Gen", "ResourceFile", "Catalog.cat");
+            var catalog = Path.Combine(src.LocalPath!, "Gen", "ResourceFile", "Catalog.cat");
             if (!File.Exists(catalog))
-                throw new InvalidDataException($"'{artSources[i].ModName}' ships cooked art but no Gen/ResourceFile/Catalog.cat, so AssetCooker can't be told to skip its art.");
-            File.Copy(catalog, Path.Combine(excludeDir, $"{i}.cat"));
-            // Paths need an Eugen mount point; ZZ: is the Gen folder.
-            cookerArgs.AddRange(["-e", $"ZZ:/../warnostudio-exclude/{i}.cat"]);
+                throw new InvalidDataException($"'{src.ModName}' ships cooked art but no Gen/ResourceFile/Catalog.cat, so AssetCooker can't be told to skip its art.");
+            catalogs.Add(File.ReadAllBytes(catalog));
         }
+        // One catalog of everything to skip: the game's own assets plus the mods' cooked art. Passing the mods' catalogs
+        // as extra -e arguments is not the same: AssetCooker then skips only what the last one lists, and a mod made for
+        // an older WARNO doesn't list the assets Eugen added since, so AssetCooker tried to cook those and failed.
+        var coreCatalog = Path.Combine(paths.WarnoRoot, "Tools", "CoreCatalog.cat");
+        File.WriteAllBytes(Path.Combine(excludeDir, "skip.cat"), NdfCatalogMerge.Union(File.ReadAllBytes(coreCatalog), catalogs));
+        // Paths need an Eugen mount point; ZZ: is the Gen folder.
+        var cookerArgs = new List<string> { "-e", "ZZ:/../warnostudio-exclude/skip.cat" };
         cookerArgs.AddRange(["-g", "./Gen/", "--common-data", "./CommonData/", "--game-data", "./GameData/"]);
         log("Running Eugen AssetCooker for everything that has sources...");
         var cooker = Path.Combine(paths.WarnoRoot, "Tools", "AssetCooker.exe");
