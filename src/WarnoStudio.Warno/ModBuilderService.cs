@@ -142,16 +142,26 @@ public sealed class ModBuilderService
         var errors=CrossFileIntegrityChecker.Check(project).Where(i=>i.Severity==IntegritySeverity.Error).ToList();
         if(errors.Count>0) throw new InvalidDataException(string.Join(Environment.NewLine,errors.Select(e=>e.Message)));
         var hasData=activeRules.Count+activeOverrides.Count+activeAdditives.Count>0;
-        // Compiled Workshop mods ship the NDF source of what they changed. Whenever every source has that text,
-        // the build works on text: diff each mod against vanilla line by line, merge, then run GenerateMod.
-        // Only a project of compiled mods with no source text (and no edits) is merged as compiled files.
+        // Compiled Workshop mods ship the NDF source of what they changed, so the build works on text:
+        // diff each mod against vanilla line by line, merge, apply the project's rules, then generate with Eugen's SDK.
+        // Their art only exists cooked (Workshop mods never ship the PNG/FBX/WAV sources AssetCooker needs), so
+        // GenerateWithCarriedArtAsync has AssetCooker skip it and carries each mod's cooked files instead.
+        // Only a compiled mod that ships no NDF source at all forces the compiled-file merge.
         var compiledSources=activeSources.Where(s=>s.Kind!=SourceModKind.EditableLocal).ToList();
-        var textless=compiledSources.Where(s=>s.LocalPath is null || !SourceDeltaAnalyzer.HasSourceText(s.LocalPath)).ToList();
-        var anyEditable=activeSources.Any(s=>s.Kind==SourceModKind.EditableLocal);
-        var compiled=compiledSources.Count>0 && textless.Count==compiledSources.Count && !anyEditable && !hasData;
-        if(compiledSources.Count>0 && !compiled && textless.Count>0)
-            throw new InvalidOperationException($"{string.Join(", ",textless.Select(s=>$"'{s.ModName}'"))} ship only compiled files and no NDF source, so they can't be diffed line by line against vanilla. "+
-                "Remove them from this project, or build them on their own (compiled mods without source can only be merged with each other, with no editable mods or NDF edits).");
+        var needCompiledMerge=compiledSources.Where(s=>s.LocalPath is null || !SourceDeltaAnalyzer.HasSourceText(s.LocalPath)).ToList();
+        var compiled=needCompiledMerge.Count>0;
+        var artSources=compiled ? [] : compiledSources.Where(s=>HasCookedArt(s.LocalPath!)).ToList();
+        if(compiled)
+        {
+            log($"{string.Join(", ",needCompiledMerge.Select(s=>$"'{s.ModName}'"))} ship{(needCompiledMerge.Count==1?"s":"")} no NDF source, "+
+                "so it can't be diffed against vanilla; this project is merged as compiled files.");
+            if(hasData)
+                throw new InvalidOperationException($"{string.Join(", ",needCompiledMerge.Select(s=>$"'{s.ModName}'"))} ship{(needCompiledMerge.Count==1?"s":"")} no NDF source, so this project is merged as compiled files, "+
+                    "and NDF rules, overrides and additive ops need NDF source to apply to. Remove those edits, or remove those mods.");
+            foreach(var editable in activeSources.Where(s=>s.Kind==SourceModKind.EditableLocal))
+                if(!Directory.Exists(Path.Combine(paths.SavedModsRoot,editable.ModName)))
+                    throw new InvalidOperationException($"'{editable.ModName}' is an editable mod and has not been generated yet. Build it once on its own so its compiled files exist, then build this project again.");
+        }
         if(!compiled && compiledSources.Count>0)
         {
             var installed=MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
@@ -266,8 +276,15 @@ public sealed class ModBuilderService
         }
 
         Progress(0.65);
-        log("Running Eugen GenerateMod.py (this may take a few minutes)...");
-        await RunSdkScriptAsync(pythonExe, paths, "GenerateMod.py", ["WARNO", modFolderName], modSourceDir, log, ct);
+        if (artSources.Count == 0)
+        {
+            log("Running Eugen GenerateMod.py (this may take a few minutes)...");
+            await RunSdkScriptAsync(pythonExe, paths, "GenerateMod.py", ["WARNO", modFolderName], modSourceDir, log, ct);
+        }
+        else
+        {
+            await GenerateWithCarriedArtAsync(pythonExe, paths, modSourceDir, modFolderName, artSources, log, ct);
+        }
         Progress(0.93);
 
         // GenerateMod only creates empty DecorsSets/Maps/Scenarios folders; copy the compiled mods' own datapacks in,
@@ -355,6 +372,18 @@ public sealed class ModBuilderService
 
                 Progress(0.05 + 0.80 * (activeSources.Count - 1 - i) / activeSources.Count);
                 log($"  Staging '{src.ModName}'...");
+                // An editable mod's generated folder holds a copy of every vanilla source file. Stage only the ones
+                // it really changed, or its untouched copies would override other mods' edits to the same files.
+                HashSet<string>? changedSource = null;
+                if (src.Kind == SourceModKind.EditableLocal && src.LocalPath is not null &&
+                    File.Exists(Path.Combine(src.LocalPath, "base.zip")))
+                {
+                    changedSource = _deltaAnalyzer.Analyze(src.LocalPath, ct)
+                        .Where(d => d.Kind != DeltaKind.Deleted)
+                        .Select(d => d.RelativePath.Replace('\\', '/'))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    log($"    {changedSource.Count} source file(s) changed by '{src.ModName}'; its unchanged vanilla copies are skipped.");
+                }
                 foreach (var folder in MergePlannerService.RuntimeFolders)
                 {
                     var srcFolder = Path.Combine(sourceRoot, folder);
@@ -364,6 +393,11 @@ public sealed class ModBuilderService
                     {
                         ct.ThrowIfCancellationRequested();
                         var rel = Path.GetRelativePath(sourceRoot, file);
+                        if (changedSource is not null &&
+                            (folder.Equals("GameData", StringComparison.OrdinalIgnoreCase) ||
+                             folder.Equals("CommonData", StringComparison.OrdinalIgnoreCase)) &&
+                            !changedSource.Contains(rel.Replace('\\', '/')))
+                            continue;
                         if (rel.Equals(@"Gen\DeclaredFiles.txt", StringComparison.OrdinalIgnoreCase))
                         {
                             foreach (var line in await File.ReadAllLinesAsync(file, ct))
@@ -433,6 +467,14 @@ public sealed class ModBuilderService
             throw;
         }
     }
+
+    /// <summary>True when a compiled mod ships cooked art (textures, meshes, sounds, animations) in its Gen folder.</summary>
+    internal static bool HasCookedArt(string modRoot) =>
+        new[] { "PC", "Assets", "Animation", "MeshPack" }.Any(f =>
+        {
+            var dir = Path.Combine(modRoot, "Gen", f);
+            return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();
+        });
 
     private static int? CurrentModGenVersion(WarnoPaths paths, SourceModEntry src)
     {
@@ -932,6 +974,167 @@ public sealed class ModBuilderService
         }
 
         return totalEdits;
+    }
+
+    /// <summary>
+    /// Eugen's GenerateMod, step by step, for a project that includes compiled mods with cooked art.
+    /// 1. Eugen's own up-to-date check, unchanged-file cleanup and NDF compile (WARNO -generatemod), from GenerateMod.py.
+    /// 2. AssetCooker, excluding the art those mods already shipped cooked (their ResourceFile/Catalog.cat lists it),
+    ///    so it cooks everything that has sources here: editable mods' art and localisation, the new mod's own pack.
+    /// 3. Each art mod's cooked files are copied into Gen. Files Eugen cooked in step 2 are never replaced;
+    ///    between art mods, the higher-priority mod's file wins.
+    /// 4. Eugen's CopyModGenData.py publishes the result to Saved Games.
+    /// Catalog.cat, DataPackerConfig.ndf and every NDF database therefore come from Eugen's tools, never from a mod.
+    /// </summary>
+    private async Task GenerateWithCarriedArtAsync(
+        string pythonExe,
+        WarnoPaths paths,
+        string modSourceDir,
+        string modFolderName,
+        IReadOnlyList<SourceModEntry> artSources,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        var scripts = Path.Combine(paths.ModsRoot, "Utils", "Scripts");
+        log($"{string.Join(", ", artSources.Select(s => $"'{s.ModName}'"))} ship{(artSources.Count == 1 ? "s" : "")} cooked art without its sources; "+
+            "AssetCooker will skip that art and the cooked files are carried over.");
+
+        log("Running Eugen's NDF generation (GenerateMod.py: up-to-date check, unchanged-file cleanup, WARNO -generatemod)...");
+        var script = string.Join(Environment.NewLine,
+            "import sys",
+            "sys.path.insert(0, sys.argv[1])",
+            "import utils, GenerateMod as G",
+            "if not utils.IsModUpToDate(sys.argv[3]): sys.exit('Error: Mod outdated. Update required.')",
+            "G.PromptRemoveUnchangedFiles()",
+            "G.GenerateMod(sys.argv[2], sys.argv[3])");
+        var scriptFile = Path.Combine(Path.GetTempPath(), $"warnostudio-generate-{Guid.NewGuid():N}.py");
+        await File.WriteAllTextAsync(scriptFile, script, ct);
+        try
+        {
+            await RunToolAsync(pythonExe, [scriptFile, scripts, "WARNO", modFolderName], modSourceDir, log, ct, "NDF generation", answerYes: true);
+        }
+        finally { File.Delete(scriptFile); }
+        Progress(0.75);
+
+        await CookAndCarryArtAsync(paths, modSourceDir, artSources, log, ct);
+
+        log("Running Eugen CopyModGenData.py...");
+        await RunSdkScriptAsync(pythonExe, paths, "CopyModGenData.py", ["WARNO", modFolderName], modSourceDir, log, ct);
+        log("Mod Generation Success!");
+    }
+
+    /// <summary>Steps 2 and 3 of <see cref="GenerateWithCarriedArtAsync"/>: cook what has sources, then carry the cooked art.</summary>
+    internal async Task CookAndCarryArtAsync(
+        WarnoPaths paths,
+        string modSourceDir,
+        IReadOnlyList<SourceModEntry> artSources,
+        Action<string> log,
+        CancellationToken ct)
+    {
+        var excludeDir = Path.Combine(modSourceDir, "warnostudio-exclude");
+        if (Directory.Exists(excludeDir)) Directory.Delete(excludeDir, recursive: true);
+        Directory.CreateDirectory(excludeDir);
+        var cookerArgs = new List<string> { "-e", "ProgDir:/CoreCatalog.cat" };
+        for (var i = 0; i < artSources.Count; i++)
+        {
+            var catalog = Path.Combine(artSources[i].LocalPath!, "Gen", "ResourceFile", "Catalog.cat");
+            if (!File.Exists(catalog))
+                throw new InvalidDataException($"'{artSources[i].ModName}' ships cooked art but no Gen/ResourceFile/Catalog.cat, so AssetCooker can't be told to skip its art.");
+            File.Copy(catalog, Path.Combine(excludeDir, $"{i}.cat"));
+            // Paths need an Eugen mount point; ZZ: is the Gen folder.
+            cookerArgs.AddRange(["-e", $"ZZ:/../warnostudio-exclude/{i}.cat"]);
+        }
+        cookerArgs.AddRange(["-g", "./Gen/", "--common-data", "./CommonData/", "--game-data", "./GameData/"]);
+        log("Running Eugen AssetCooker for everything that has sources...");
+        var cooker = Path.Combine(paths.WarnoRoot, "Tools", "AssetCooker.exe");
+        try
+        {
+            await RunToolAsync(cooker, cookerArgs, modSourceDir, log, ct, "AssetCooker");
+        }
+        finally { Directory.Delete(excludeDir, recursive: true); }
+        Progress(0.80);
+
+        var gen = Path.Combine(modSourceDir, "Gen");
+        var skipTop = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "NDF", "Intermediate", "ResourceFile", "DataPackerConfig.ndf", "GenerationReport.txt", "DeclaredFiles.txt", "UsedFiles.txt" };
+        var plan = new List<(string From, string To)>();
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var src in artSources)   // highest priority first: the first claim on a path wins
+        {
+            var from = Path.Combine(src.LocalPath!, "Gen");
+            foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(from, file);
+                var top = rel.Split(Path.DirectorySeparatorChar)[0];
+                if (skipTop.Contains(top)) continue;
+                if (rel.StartsWith(Path.Combine("Localisation", "Intermediate") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                var to = Path.Combine(gen, rel);
+                if (File.Exists(to) || !claimed.Add(rel)) continue;   // cooked by Eugen this build, or a higher-priority mod's
+                plan.Add((file, to));
+            }
+        }
+        var total = Math.Max(1L, plan.Sum(p => new FileInfo(p.From).Length));
+        long done = 0;
+        log($"Carrying {plan.Count} cooked art file(s) ({total / (1024 * 1024)} MB)...");
+        foreach (var (from, to) in plan)
+        {
+            ct.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Copy(from, to);
+            done += new FileInfo(to).Length;
+            Progress(0.80 + 0.10 * done / total);
+        }
+        foreach (var list in new[] { "DeclaredFiles.txt", "UsedFiles.txt" })
+        {
+            var target = Path.Combine(gen, list);
+            var lines = File.Exists(target) ? File.ReadAllLines(target).Where(l => l.Length > 0).ToList() : [];
+            var seen = new HashSet<string>(lines, StringComparer.OrdinalIgnoreCase);
+            foreach (var src in artSources)
+            {
+                var from = Path.Combine(src.LocalPath!, "Gen", list);
+                if (!File.Exists(from)) continue;
+                foreach (var line in File.ReadAllLines(from).Where(l => l.Length > 0))
+                    if (seen.Add(line)) lines.Add(line);
+            }
+            await File.WriteAllLinesAsync(target, lines, ct);
+        }
+        Progress(0.90);
+    }
+
+    private static async Task RunToolAsync(
+        string exe, IReadOnlyList<string> args, string workingDir, Action<string> log, CancellationToken ct, string name, bool answerYes = false)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = exe,
+            WorkingDirectory = workingDir,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {name}.");
+        try
+        {
+            if (answerYes) await proc.StandardInput.WriteLineAsync("y");
+            proc.StandardInput.Close();
+        }
+        catch { }
+        proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) log(e.Data); };
+        proc.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) log(e.Data); };
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+        try { await proc.WaitForExitAsync(ct); }
+        catch (OperationCanceledException)
+        {
+            if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+            await proc.WaitForExitAsync();
+            throw;
+        }
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"{name} failed with exit code {proc.ExitCode}.");
     }
 
     internal static async Task RunSdkScriptAsync(
