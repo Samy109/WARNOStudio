@@ -282,6 +282,7 @@ public sealed partial class HomeViewModel : ObservableObject
         UpdateProgress = 0;
         UpdateProgressKnown = true;
         var log=new List<string>();
+        var failures=new List<string>();
 
         try
         {
@@ -299,6 +300,7 @@ public sealed partial class HomeViewModel : ObservableObject
                 {
                     failed++;
                     log.Add($"{mod.Name}: {ex.Message}");
+                    failures.Add($"{mod.Name}: {ex.Message}");
                     LibraryNotice = $"Failed updating '{mod.Name}': {ex.Message}";
                 }
                 UpdateProgress = (double)(updated + failed) / totalSteps;
@@ -319,6 +321,7 @@ public sealed partial class HomeViewModel : ObservableObject
                 {
                     failed++;
                     log.Add($"{status.Project.Name}: {ex.Message}");
+                    failures.Add($"{status.Project.Name}: {ex.Message}");
                     LibraryNotice = $"Failed updating '{status.Project.Name}': {ex.Message}";
                 }
                 UpdateProgress = (double)(updated + failed) / totalSteps;
@@ -331,7 +334,7 @@ public sealed partial class HomeViewModel : ObservableObject
             await File.WriteAllLinesAsync(logPath,log);
             LibraryNotice = failed == 0
                 ? $"Updated {updated} mod(s). Backups of updated SDK mods are in Documents\\WARNO Studio\\Backups. Log: {logPath}"
-                : $"Updated {updated} mod(s); {failed} failed. Log: {logPath}";
+                : $"Updated {updated} mod(s); {failed} failed: {string.Join(" | ", failures)}. Log: {logPath}";
         }
         finally
         {

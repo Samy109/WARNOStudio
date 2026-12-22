@@ -46,12 +46,13 @@ internal static class BuildFiles
 }
 
 // Keep the previous directories on the same volume until the whole build succeeds.
-internal sealed class OutputTransaction : IDisposable
+public sealed class OutputTransaction : IDisposable
 {
     private readonly Stack<(string Path,string? Backup)> saved = new();
     private bool committed;
     public void Reserve(string path,bool copy=false)
     {
+        RemoveLeftovers(path);
         string? backup=null;
         if(Directory.Exists(path))
         {
@@ -74,13 +75,41 @@ internal sealed class OutputTransaction : IDisposable
         }
     }
     public void Commit() => committed=true;
+
+    /// <summary>
+    /// Older versions kept a failed build's output as "name.warnostudio-incomplete-…" and a locked previous output as
+    /// "name.warnostudio-backup-…" next to the mod. In Saved Games\EugenSystems\WARNO\mod the game reads every folder
+    /// as a mod, so those copies (same name, same ID) sat in its mod list. They are only ever this build's own output.
+    /// </summary>
+    internal static void RemoveLeftovers(string path)
+    {
+        var parent=Path.GetDirectoryName(path);
+        if(parent is null || !Directory.Exists(parent)) return;
+        var name=Path.GetFileName(path);
+        foreach(var kind in new[]{".warnostudio-incomplete-",".warnostudio-backup-"})
+            foreach(var dir in Directory.EnumerateDirectories(parent,name+kind+"*"))
+            {
+                if(File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint)) continue;
+                try { Directory.Delete(dir,true); }
+                catch(IOException) { }
+                catch(UnauthorizedAccessException) { }
+            }
+    }
     public void Dispose()
     {
         foreach(var (path,backup) in saved)
         {
             if(!committed)
             {
-                if(Directory.Exists(path)) Directory.Move(path,path+".warnostudio-incomplete-"+Guid.NewGuid().ToString("N"));
+                // The failed output is of no use: delete it rather than leave a copy of the mod in the game's mod folder.
+                if(Directory.Exists(path))
+                {
+                    try { Directory.Delete(path,true); }
+                    catch(Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        Directory.Move(path,path+".warnostudio-incomplete-"+Guid.NewGuid().ToString("N"));   // removed by the next build
+                    }
+                }
                 if(backup!=null) Directory.Move(backup,path);
             }
             else if(backup!=null)

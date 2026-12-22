@@ -968,7 +968,8 @@ public sealed class ModBuilderService
         if (File.Exists(updateScript))
         {
             log("Running Eugen UpdateMod.py on clean baseline (conflict-free)...");
-            await RunSdkScriptAsync(pythonExe, paths, "UpdateMod.py", [modFolderName], modSourceDir, log, ct);
+            // UpdateMod.py takes no arguments (it refuses any with "no parameters required"): the mod is the working folder.
+            await RunSdkScriptAsync(pythonExe, paths, "UpdateMod.py", [], modSourceDir, log, ct);
             if (!SourceDeltaAnalyzer.Sha256File(modBase).Equals(currentHash, StringComparison.Ordinal))
                 throw new InvalidOperationException("Eugen UpdateMod.py finished but the mod's base.zip still doesn't match the game's, so GenerateMod would refuse it as outdated.");
         }

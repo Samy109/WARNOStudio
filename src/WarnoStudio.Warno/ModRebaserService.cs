@@ -60,7 +60,12 @@ public sealed class ModRebaserService
         if (oldArchivePath is null || newArchivePath is null) return null;
 
         var safeId = new string((source.WorkshopId ?? source.ModName).Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
-        var cacheDir = Path.Combine(paths.SavedModsRoot, RebaseCacheFolder, $"{safeId}-{source.ModGenVersion}-to-{installedRevision}");
+        // Kept out of Saved Games\EugenSystems\WARNO\mod: the game reads every folder there as a mod.
+        var legacyCache = Path.Combine(paths.SavedModsRoot, RebaseCacheFolder);
+        if (Directory.Exists(legacyCache) && !File.GetAttributes(legacyCache).HasFlag(FileAttributes.ReparsePoint))
+            Directory.Delete(legacyCache, recursive: true);
+        var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WARNO Studio", "rebased",
+            $"{safeId}-{source.ModGenVersion}-to-{installedRevision}");
         var doneMarker = Path.Combine(cacheDir, ".rebased-ok");
         // The author can update a mod without changing its revision: the cache is only reused for the same files.
         var files = Directory.EnumerateFiles(sourcePayloadRoot, "*", SearchOption.AllDirectories).ToList();
