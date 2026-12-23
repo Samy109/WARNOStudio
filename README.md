@@ -16,7 +16,7 @@ Instead of five disconnected tools with separate outputs, **WARNO Studio** is bu
 
 ## Download & Quick Start
 
-1. Download `WARNO-Studio-v1.2.0-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
+1. Download `WARNO-Studio-win-x64.zip` from the **[latest release](https://github.com/Samy109/WARNOStudio/releases/latest)**.
 2. Extract anywhere and run `WarnoStudio.App.exe`.
 3. WARNO Studio automatically detects your Steam WARNO installation and installed Workshop / local SDK mods (or you can point it to any custom WARNO folder with **Set Folder**).
 4. Click **+ New Mod Project** to start from Vanilla, or **Quick Combine** to layer existing mods immediately.
