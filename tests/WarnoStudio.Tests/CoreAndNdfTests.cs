@@ -297,7 +297,7 @@ public sealed class CoreAndNdfTests
     public void RuntimeNodeCatalog_LoadsPlainNodesAndAll84HooksFromEventsTsv()
     {
         var tsvPath = Path.Combine(
-            "e:\\Backup\\Coding Projects\\WARNOStudio\\src\\WarnoStudio.App\\Assets\\wml\\events.tsv");
+            "D:\\Coding Projects\\WARNOStudio\\src\\WarnoStudio.App\\Assets\\wml\\events.tsv");
         var catalog = new RuntimeNodeCatalog(tsvPath);
 
         Assert.True(catalog.PlainNodes.Count >= 15);
