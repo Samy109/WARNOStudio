@@ -127,7 +127,6 @@ One unified build pipeline for every active layer of your project.
 | `src/WarnoStudio.Warno` | Windows Steam/Registry `WarnoLocator`, `IniDocument`, `ModScanner`, `EdatArchive` (v2/v3), `VanillaArchive`, `SourceDeltaAnalyzer`, `MergePlannerService`, `ModRebaserService`, `VersionMigrationService`, `UnitPictureAtlas`, `ScenarioScanner`/`ScenarioBuilder`, `RuntimeLoaderService`, `ActivatedModsService`, and `ModBuilderService` |
 | `src/WarnoStudio.App` | Avalonia 11 Fluent desktop UI (MVVM via `CommunityToolkit.Mvvm`), custom 2D `NodeCanvasControl`, and bundled `WarnoModLoader` assets |
 | `tests/WarnoStudio.Tests` | xUnit suite for the patcher, text/binary mergers, integrity checks and core services (not part of the release) |
-| `tests/ModderAudit` | Console audit that drives full modder workflows against a local WARNO install (not part of the release) |
 
 ---
 
@@ -168,6 +167,6 @@ dotnet run --project src/WarnoStudio.App -- --capture-screenshots docs/screensho
 
 ## License & Credits
 
-- **WARNO Studio** is licensed under the **MIT License**.
+- **WARNO Studio** is licensed under the **[MIT License](LICENSE)**.
 - Bundled **[WarnoModLoader](https://github.com/Samy109/WarnoModLoader)** binaries in `src/WarnoStudio.App/Assets/wml/` are licensed under **GPL-3.0** (see `LICENSE-WarnoModLoader.txt`).
 - WARNO, its NDF/EDAT formats, and its Mod SDK are made by **Eugen Systems**. Every Workshop or local mod you combine remains the work of its original author.
