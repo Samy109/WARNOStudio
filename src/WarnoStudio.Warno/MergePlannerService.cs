@@ -93,7 +93,7 @@ public sealed class MergePlannerService
                 notes.Add($"Note: '{src.ModName}' was made for WARNO {src.ModGenVersion} (installed: {installedRevision}); only its own changes are listed, carried onto the current game.");
             }
 
-            var generated = Path.Combine(paths.SavedModsRoot, src.ModName);
+            var generated = GeneratedMods.Find(paths, src.ModName);
             var useGenerated = src.Kind == SourceModKind.EditableLocal && Directory.Exists(generated) &&
                                activeSources.Any(s => s.Kind != SourceModKind.EditableLocal);
             if (useGenerated)

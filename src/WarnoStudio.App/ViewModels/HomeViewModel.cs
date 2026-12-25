@@ -95,6 +95,19 @@ public sealed partial class HomeViewModel : ObservableObject
 
         RefreshEnvironment();
         ReloadProjects();
+        WarnAboutIdClashes();
+    }
+
+    private void WarnAboutIdClashes()
+    {
+        if (DetectedPaths is null) return;
+        try
+        {
+            foreach (var (active, others) in _maintenance.FindIdClashes(DetectedPaths))
+                LibraryNotice = $"'{active}' is active in WARNO, but {string.Join(", ", others.Select(o => $"'{o}'"))} has the same Workshop ID, so WARNO may ask to relaunch and start the wrong mod. " +
+                                "Press 'Use in WARNO' on the project you want to play; the others are moved out of WARNO's mod folder, not deleted.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* only a hint */ }
     }
 
     public void ReloadProjects()
@@ -194,6 +207,22 @@ public sealed partial class HomeViewModel : ObservableObject
         if (project is null) return;
         _projectStore.Delete(project);
         Projects.Remove(project);
+    }
+
+    [RelayCommand]
+    private void ActivateBuiltMod(ModProject? project)
+    {
+        if (project is null || DetectedPaths is null) return;
+        try
+        {
+            var notes = new List<string>();
+            _maintenance.ActivateBuiltMod(DetectedPaths, project, notes.Add);
+            LibraryNotice = string.Join(Environment.NewLine, notes);
+        }
+        catch (Exception ex)
+        {
+            LibraryNotice = $"Could not activate '{project.Name}': {ex.Message}";
+        }
     }
 
     [RelayCommand]

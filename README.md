@@ -37,6 +37,7 @@ Manage all your `.warnoproject.json` projects alongside every installed Steam Wo
   - **Your SDK mods in `WARNO\Mods`** whose `base.zip` is older than the game's (the ones Eugen's GenerateMod rejects with "Mod outdated"). Each is backed up to `Documents\WARNO Studio\Backups`, then its changes are re-applied onto the current game files. Where the mod and the patch changed the same value, the mod's value is kept, and no conflict markers are left behind.
   - **Modpacks built by WARNO Studio**, which are rebuilt on the new SDK base with your profile re-applied.
   - **Compiled Workshop sources built for an older WARNO**, which are rebased at build time against that version's game data from `Data\PC\<revision>`. Anything the patch deleted but the mod still uses is kept. A mod whose version is no longer on disk is reported by name.
+- **Use in WARNO:** Makes an already built project the active mod without rebuilding it. WARNO tells mods apart in a lobby by Workshop ID, and every mod that was never uploaded has ID 0, so only one of them can be in its mod folder at a time. Whenever Studio builds or activates a mod, other generated mods with the same ID are moved to `Saved Games\EugenSystems\WARNO\mod-set-aside` (never deleted), and this button brings yours back.
 - **Clean Built:** Removes a built mod from `WARNO\Mods`, `Saved Games\EugenSystems\WARNO\mod`, and `ActivatedMods` in one click.
 
 ![Home — Mod Library & Workspace](docs/screenshots/home.png)

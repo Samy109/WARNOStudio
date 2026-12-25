@@ -49,7 +49,7 @@ public sealed class ModMaintenanceService
         currentBaseHash ??= File.Exists(currentBaseZip) ? SourceDeltaAnalyzer.Sha256File(currentBaseZip) : null;
 
         var modName = ModBuilderService.SanitizeModName(project.Name);
-        var savedDir = Path.Combine(paths.SavedModsRoot, modName);
+        var savedDir = GeneratedMods.Find(paths, modName);
         var savedConfigPath = Path.Combine(savedDir, "Config.ini");
         var sourceDir = Path.Combine(paths.ModsRoot, modName);
         var sourceBaseZip = Path.Combine(sourceDir, "base.zip");
@@ -229,10 +229,27 @@ public sealed class ModMaintenanceService
         }
     }
 
+    /// <summary>
+    /// Makes an already built project the active mod without rebuilding it, bringing it back if it was set aside.
+    /// </summary>
+    public void ActivateBuiltMod(WarnoPaths paths, ModProject project, Action<string>? log = null)
+    {
+        var modName = ModBuilderService.SanitizeModName(project.Name);
+        if (!BuildFiles.Owned(GeneratedMods.Find(paths, modName), project))
+            throw new InvalidOperationException($"'{project.Name}' has not been built yet. Open it and build it first.");
+        GeneratedMods.Restore(paths, modName);
+        _activator.ActivateMod(paths, modName, log, project.Sources.Entries.Where(e => e.Enabled)
+            .SelectMany(e => new[] { e.ModName, e.WorkshopId ?? string.Empty }).Where(s => s.Length > 0));
+    }
+
+    /// <summary>Active mods that share their Workshop ID with another mod in the game's folder, with those other mods.</summary>
+    public IReadOnlyList<(string Active, IReadOnlyList<string> Others)> FindIdClashes(WarnoPaths paths) =>
+        _activator.ReadActivated(paths).Select(a => (a, GeneratedMods.FindSameId(paths, a))).Where(c => c.Item2.Count > 0).ToList();
+
     public void DeleteBuiltMod(WarnoPaths paths, ModProject project, Action<string>? log = null)
     {
         var modName = ModBuilderService.SanitizeModName(project.Name);
-        var savedDir = Path.Combine(paths.SavedModsRoot, modName);
+        var savedDir = GeneratedMods.Find(paths, modName);
         var sourceDir = Path.Combine(paths.ModsRoot, modName);
         var savedOwned = BuildFiles.Owned(savedDir, project);
         var sourceOwned = BuildFiles.Owned(sourceDir, project);

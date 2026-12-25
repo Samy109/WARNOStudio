@@ -29,7 +29,7 @@ public sealed class LegacyCombinedModImporter
         var results = new List<LegacyCombinedModRecord>();
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var root in new[] { paths.SavedModsRoot, paths.ModsRoot })
+        foreach (var root in new[] { paths.SavedModsRoot, GeneratedMods.SetAsideRoot(paths), paths.ModsRoot })
         {
             if (!Directory.Exists(root)) continue;
 

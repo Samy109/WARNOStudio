@@ -87,7 +87,7 @@ public sealed class ModScanner
     {
         foreach (var candidate in new[]
                  {
-                     Path.Combine(paths.SavedModsRoot, name, "Config.ini"),
+                     Path.Combine(GeneratedMods.Find(paths, name), "Config.ini"),
                      Path.Combine(modRoot, "Config.ini")
                  })
         {

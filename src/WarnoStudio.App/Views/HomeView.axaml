@@ -86,6 +86,8 @@
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                           <Button Classes="primary" Content="Open"
                                   Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenExistingProjectCommand}" CommandParameter="{Binding}" />
+                          <Button Classes="small" Content="Use in WARNO" ToolTip.Tip="Make this built mod the active one in WARNO, without rebuilding it"
+                                  Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ActivateBuiltModCommand}" CommandParameter="{Binding}" />
                           <Button Classes="small" Content="Export" ToolTip.Tip="Save this project to a file to share it"
                                   Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).ExportProjectCommand}" CommandParameter="{Binding}" />
                           <Button Classes="small subtle" Content="Remove build" ToolTip.Tip="Remove the built mod from WARNO\Mods and Saved Games and deactivate it. The project stays."

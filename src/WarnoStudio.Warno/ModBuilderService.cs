@@ -168,7 +168,7 @@ public sealed class ModBuilderService
                 throw new InvalidOperationException($"{string.Join(", ",needCompiledMerge.Select(s=>$"'{s.ModName}'"))} ship{(needCompiledMerge.Count==1?"s":"")} no NDF source, so this project is merged as compiled files, "+
                     "and NDF rules, overrides and additive ops need NDF source to apply to. Remove those edits, or remove those mods.");
             foreach(var editable in activeSources.Where(s=>s.Kind==SourceModKind.EditableLocal))
-                if(!Directory.Exists(Path.Combine(paths.SavedModsRoot,editable.ModName)))
+                if(!Directory.Exists(GeneratedMods.Find(paths,editable.ModName)))
                     throw new InvalidOperationException($"'{editable.ModName}' is an editable mod and has not been generated yet. Build it once on its own so its compiled files exist, then build this project again.");
         }
         if(!compiled && compiledSources.Count>0)
@@ -341,6 +341,15 @@ public sealed class ModBuilderService
             _activator.ActivateMod(paths, modFolderName, log, containedIds);
         }
         transaction.Commit();
+        // This build replaces the project's set-aside copy.
+        var aside = Path.Combine(GeneratedMods.SetAsideRoot(paths), modFolderName);
+        if (BuildFiles.Owned(aside, project))
+        {
+            try { Directory.Delete(aside, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log($"Could not remove the older copy in {aside}: {e.Message}"); }
+        }
+        // Built without activating (updating outdated modpacks): it must not sit beside an active mod with the same ID.
+        if (!activate) GeneratedMods.SetAsideAfterBuild(paths, modFolderName, _activator.ReadActivated(paths), log);
         log($"Done! '{modFolderName}' is built.");
     }
 
@@ -512,7 +521,7 @@ public sealed class ModBuilderService
     {
         if (src.Kind == SourceModKind.EditableLocal)
         {
-            var saved = Path.Combine(paths.SavedModsRoot, src.ModName);
+            var saved = GeneratedMods.Find(paths, src.ModName);
             return Directory.Exists(saved) ? saved : src.LocalPath;
         }
         return src.LocalPath;
@@ -621,6 +630,7 @@ public sealed class ModBuilderService
         var mergedConfigKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var installedRev = MergePlannerService.DetectInstalledRevision(paths.WarnoRoot);
         var deckFormat = 0;
+        var tags = new List<string>();
 
         for (var i = activeSources.Count - 1; i >= 0; i--)
         {
@@ -631,6 +641,8 @@ public sealed class ModBuilderService
 
             var ini = IniDocument.Load(iniPath);
             deckFormat = Math.Max(deckFormat, ini.GetInt("Properties", "DeckFormatVersion", 0));
+            foreach (var tag in (ini.Get("Properties", "TagList") ?? "").Split(';')[0].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (!tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) tags.Add(tag);
             foreach (var (k, v) in ini.GetSection("Config"))
             {
                 mergedConfigKeys[k] = v;
@@ -643,6 +655,9 @@ public sealed class ModBuilderService
             $"Name = {modName}",
             $"Description = Combined mod created by WARNO Studio ({string.Join(", ", activeSources.Select(s => s.ModName))})",
             "Author = WARNO Studio",
+            $"TagList = {string.Join(",", tags)}",
+            "ID = 0",
+            "Version = 0",
             $"ModGenVersion = {installedRev ?? activeSources[0].ModGenVersion ?? 0}",
             $"DeckFormatVersion = {deckFormat}",
             "",

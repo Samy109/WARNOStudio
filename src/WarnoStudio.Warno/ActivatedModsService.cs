@@ -41,6 +41,7 @@ public sealed partial class ActivatedModsService
 
         var contained = new HashSet<string>(containedSourceIdsOrNames ?? [], StringComparer.OrdinalIgnoreCase);
         var ownFingerprints = IniDocument.Load(ownConfigPath).GetSection("Config");
+        var sameId = new HashSet<string>(GeneratedMods.FindSameId(paths, modName), StringComparer.OrdinalIgnoreCase);
         var current = ReadActivated(paths);
         var kept = new List<string> { modName };
         var deactivated = new List<string>();
@@ -52,6 +53,12 @@ public sealed partial class ActivatedModsService
             if (contained.Contains(entry))
             {
                 deactivated.Add($"'{entry}' (merged into this mod)");
+                continue;
+            }
+
+            if (sameId.Contains(entry))
+            {
+                deactivated.Add($"'{entry}' (same Workshop ID)");
                 continue;
             }
 
@@ -76,6 +83,7 @@ public sealed partial class ActivatedModsService
             ? "."
             : $" and deactivated: {string.Join(", ", deactivated)}.";
         log?.Invoke($"Activated '{modName}' in WARNO{note}");
+        GeneratedMods.SetAsideSameId(paths, modName, log);
     }
 
     public void DeactivateMod(WarnoPaths paths, string modName, Action<string>? log = null)
