@@ -1,2 +1,3 @@
-XINPUT9_1_0.dll and graphs.dll are WarnoModLoader v1.0.0, GPL-3.0.
-Source: https://github.com/Samy109/WarnoModLoader/tree/v1.0.0
+XINPUT9_1_0.dll and graphs.dll are WarnoModLoader, GPL-3.0, built for WARNO 1796897512.
+Their exact source is in WarnoModLoader-source.zip next to this file.
+Project: https://github.com/Samy109/WarnoModLoader

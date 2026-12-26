@@ -35,7 +35,7 @@ Path_Find	Paths		0		bool	0	Runs each time the game does this. Use it when you ob
 UnitAction_Update	Units		0			0	Runs each time the game does this. Use it when you want one callback for all unit-level behaviour. Watch out: Very frequent; filter by class early.
 Damage_ProcessQueue	Combat		0			0	Runs each time the game does this. Use it when you want to act before or after a tick's damage lands. Watch out: Skipping it means nobody takes damage.
 Damage_QueueHit	Combat		0	amount:float		0	Runs each time the game does this. Use it when you scale or filter damage: change amount before calling the original. Watch out: The other arguments are not documented.
-Weapon_FireShot	Combat		0	index:int		0	Runs each time the game does this. Use it when you count shots or add rules for firing. Watch out: Frequent in combat.
+Weapon_FireShot	Combat		0	index:int		0	Runs each time the game does this. Use it when you want a rough sign of firing. Watch out: Not every shot comes through here.
 Missile_Launch	Combat		0			0	Runs each time the game does this. Use it when you observe or restrict missile launches. Watch out: Nine undocumented arguments: pass all through.
 Weapons_SetEnabled	Combat		0	enabled:int		0	Runs each time the game does this. Use it when you want weapons-free / weapons-hold effects: change or call it. Watch out: Needs the unit's weapon object, which you get from a hook.
 Unit_Heal	Combat		0	kind:int		0	Runs each time the game does this. Use it when you change healing, e.g. field repair rates. Watch out: value_bits holds a float.
