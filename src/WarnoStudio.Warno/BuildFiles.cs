@@ -32,6 +32,25 @@ internal static class BuildFiles
         return string.Join('/',parts);
     }
 
+    /// <summary>
+    /// Deletes a file a source mod added, whatever its type. An added file has no saved original, and its folder may
+    /// exist only in the mod: File.Delete ignores a missing file but throws when its folder is missing.
+    /// </summary>
+    internal static void DeleteAdded(string root,string relative)
+    {
+        var full=Path.GetFullPath(root);
+        var path=full;
+        foreach(var part in relative.Replace('\\','/').Split('/',StringSplitOptions.RemoveEmptyEntries))
+        {
+            path=Path.GetFullPath(Path.Combine(path,part));
+            if(!path.StartsWith(full+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Path outside the mod: {relative}");
+            if((Directory.Exists(path)||File.Exists(path)) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException($"Linked data path: {path}");
+        }
+        if(File.Exists(path)) File.Delete(path);
+    }
+
     internal static string DataFile(string root,string relative)
     {
         var path=root;

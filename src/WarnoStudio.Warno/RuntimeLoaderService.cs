@@ -40,7 +40,7 @@ public sealed class RuntimeLoaderService
         if(!File.Exists(manifest)) return;
         foreach(var name in File.ReadAllLines(manifest))
             if(Path.GetFileName(name)==name && name.StartsWith("ws_") && name.EndsWith(".wmlgraph"))
-                File.Delete(Path.Combine(root,"graphs",name));
+                if(Directory.Exists(Path.Combine(root,"graphs"))) File.Delete(Path.Combine(root,"graphs",name));
         File.Delete(manifest);
     }
 
@@ -116,7 +116,7 @@ public sealed class RuntimeLoaderService
         }
 
         ClearDeployedGraphs(paths);
-        File.Delete(Path.Combine(paths.WarnoRoot,"wml","mods",GraphsDll));
+        if(Directory.Exists(Path.Combine(paths.WarnoRoot,"wml","mods"))) File.Delete(Path.Combine(paths.WarnoRoot,"wml","mods",GraphsDll));
         if (File.Exists(loaderPath)) File.Delete(loaderPath);
         File.Delete(markerPath);
         log?.Invoke("Removed WarnoModLoader from WARNO.");

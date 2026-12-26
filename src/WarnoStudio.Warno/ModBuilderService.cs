@@ -1070,10 +1070,10 @@ public sealed class ModBuilderService
         }
         if(File.Exists(added))
         {
-            foreach(var path in File.ReadAllLines(added))
+            foreach(var path in File.ReadAllLines(added).Where(l=>l.Length>0))
             {
-                File.Delete(BuildFiles.DataFile(modSourceDir,path));
-                File.Delete(BuildFiles.DataFile(originalsDir,path));
+                BuildFiles.DeleteAdded(modSourceDir,path);
+                BuildFiles.DeleteAdded(originalsDir,path);
             }
             File.Delete(added);
         }
